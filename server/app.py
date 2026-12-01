@@ -1,0 +1,377 @@
+import asyncio
+import json
+import os
+import secrets
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+HOST = os.getenv("ER_CORE_HOST", "127.0.0.1")
+PORT = int(os.getenv("ER_CORE_PORT", "7100"))
+CORE_KEY = os.getenv("ER_CORE_KEY", "")
+DEMO = os.getenv("ER_DEMO") == "1"
+STAFF_USER = os.getenv("ER_STAFF_USER", "er")
+STAFF_PASSWORD = os.getenv("ER_STAFF_PASSWORD", "er-demo" if DEMO else "")
+NURSES = {f"N{i:02}" for i in range(1, 6)}
+DOCTORS = {f"D{i:02}" for i in range(1, 4)}
+SPECIALISTS = {f"D{i:02}" for i in range(4, 7)}
+ROLES = NURSES | DOCTORS | SPECIALISTS
+ERRORS = {
+    "invalid": "資料格式不正確。",
+    "capacity": "目前已達展示容量上限。",
+    "not_found": "找不到這筆案件或任務。",
+    "closed": "案件已結束。",
+    "assignment": "任務或診間已變更，請依最新指派操作。",
+    "transition": "目前無法執行這一步，請依最新進度操作。",
+    "location": "所選病患目前不在求助地點。",
+    "active_aid": "這位病患已有進行中的求助任務。",
+}
+
+
+async def exchange(*parts):
+    reader, writer = await asyncio.open_connection(HOST, PORT, limit=262144)
+    try:
+        fields = (CORE_KEY, *parts) if CORE_KEY else parts
+        writer.write(("\t".join(map(str, fields)) + "\n").encode())
+        await writer.drain()
+        return json.loads(await reader.readline())
+    finally:
+        writer.close()
+
+
+async def core(*parts):
+    try:
+        result = await asyncio.wait_for(exchange(*parts), timeout=2)
+    except (OSError, TimeoutError, ValueError) as error:
+        raise HTTPException(503, "RPi 連線中斷，操作尚未確認。") from error
+    if "error" in result:
+        code = result["error"]
+        if code == "key":
+            raise HTTPException(503, "RPi 連線金鑰不符，操作尚未確認。")
+        raise HTTPException(409, ERRORS.get(code, ERRORS["invalid"]))
+    return result
+
+
+class Feed:
+    def __init__(self):
+        self.state = None
+        self.changed = asyncio.Condition()
+        self.sequence = 0
+
+    async def poll(self):
+        while True:
+            try:
+                state = await core("STATE")
+            except HTTPException:
+                state = None
+            async with self.changed:
+                self.state = state
+                self.sequence += 1
+                self.changed.notify_all()
+            await asyncio.sleep(0.25)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    feed = Feed()
+    app.state.feed = feed
+    poller = asyncio.create_task(feed.poll())
+    yield
+    poller.cancel()
+    with suppress(asyncio.CancelledError):
+        await poller
+
+
+app = FastAPI(title="ER Command", lifespan=lifespan)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.getenv("ER_SESSION_KEY") or secrets.token_hex(32),
+    session_cookie="er_session",
+    same_site="strict",
+    https_only=os.getenv("ER_COOKIE_SECURE") == "1",
+    max_age=60 * 60 * 24 * 7,
+)
+app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+
+
+class Login(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=200)
+
+
+class Registration(BaseModel):
+    symptoms: str = Field(min_length=1, max_length=120)
+    location: Literal["A"]
+
+
+class RoleAction(BaseModel):
+    role: str = Field(max_length=3)
+
+
+class TaskAction(RoleAction):
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+    lease: int = Field(gt=0)
+    action: Literal["accept", "arrive", "link", "complete"]
+    patient: int = Field(default=0, ge=0)
+    level: int = Field(default=0, ge=0, le=5)
+    needs_bed: bool = False
+
+
+class Triage(RoleAction):
+    level: int = Field(ge=1, le=5)
+    needs_bed: bool = False
+
+
+class Visit(RoleAction):
+    action: Literal["start", "finish"]
+    outcome: Literal["leave", "bed"] = "leave"
+
+
+class Demo(BaseModel):
+    scenario: Literal["consult", "routine", "preempt"]
+
+
+def require_staff(session, role=None, allowed=ROLES):
+    if not session.get("staff"):
+        raise HTTPException(401, "請先登入院內帳號。")
+    if role is not None and role not in allowed:
+        raise HTTPException(403, "目前角色無法執行這項操作。")
+
+
+def require_demo():
+    if not DEMO:
+        raise HTTPException(404, "展示模式未開啟。")
+
+
+def public_patient(patient, include_symptoms=False):
+    return {key: value for key, value in patient.items()
+            if key != "owner" and (key != "symptoms" or include_symptoms)}
+
+
+def active_tasks(state):
+    return [task for task in state["tasks"] if task["status"] != "done"]
+
+
+def owned_patient(state, session):
+    claim = session.get("demo_case")
+    owner = session.get("patient_owner")
+    if claim and claim[0] == state["instance"]:
+        for patient in state["patients"]:
+            if patient["id"] == claim[1] and patient["owner"] in {"@p08", "@p07", "@waiting"}:
+                return patient
+    if owner:
+        return next((p for p in state["patients"] if p["owner"] == owner), None)
+    return None
+
+
+def project(state, view, session, role=None):
+    meta = {"online": state is not None, "demo": DEMO}
+    if view == "staff":
+        meta["authenticated"] = bool(session.get("staff"))
+        meta["roles"] = sorted(ROLES) if meta["authenticated"] else []
+    if state is None:
+        return meta
+    meta["instance"] = state["instance"]
+    meta["revision"] = state["revision"]
+    meta["scene"] = state["scene"]
+    if view == "patient":
+        patient = owned_patient(state, session)
+        task = None
+        if patient:
+            task = max((t for t in state["tasks"] if t["patient_id"] == patient["id"]
+                        and t["kind"] != "escort"), key=lambda t: (t["status"] != "done", t["id"]), default=None)
+        return {**meta, "patient": public_patient(patient, True) if patient else None, "task": task}
+    if view == "dashboard":
+        return {**meta, **{key: state[key] for key in ("rooms", "beds", "resources", "staff", "events")},
+                "patients": [public_patient(p) for p in state["patients"]], "tasks": active_tasks(state)}
+    if not meta["authenticated"] or role not in ROLES:
+        return meta
+    tasks = [task for task in active_tasks(state) if task["nurse"] == role]
+    room = next((r for r in state["rooms"] if r["doctor"] == role), None)
+    cases = {task["patient_id"] for task in tasks}
+    if room:
+        cases.add(room["patient_id"])
+    can_triage = role in NURSES and not tasks
+    site = next((task for task in tasks
+                 if task["kind"] == "site" and task["status"] == "arrived" and not task["patient_id"]), None)
+    return {
+        **meta, "role": role, "tasks": tasks, "room": room, "can_triage": can_triage,
+        "cases": [public_patient(p, True) for p in state["patients"] if p["id"] in cases],
+        "triage": [public_patient(p, True) for p in state["patients"]
+                   if can_triage and p["status"] == "triage"],
+        "nearby": [public_patient(p) for p in state["patients"]
+                   if site and p["location"] == site["location"] and p["status"] != "discharged"],
+        "beds": [public_patient(p) for p in state["patients"] if p["status"] == "bed"],
+    }
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return RedirectResponse("/dashboard")
+
+
+@app.get("/patient", include_in_schema=False)
+async def patient_page():
+    return FileResponse(WEB / "patient.html")
+
+
+@app.get("/staff", include_in_schema=False)
+async def staff_page():
+    return FileResponse(WEB / "staff.html")
+
+
+@app.get("/dashboard", include_in_schema=False)
+async def dashboard_page():
+    return FileResponse(WEB / "dashboard.html")
+
+
+@app.get("/api/state/{view}")
+async def get_state(view: Literal["patient", "staff", "dashboard"], request: Request, role: str = ""):
+    if view == "patient" and not request.session.get("patient_owner"):
+        request.session["patient_owner"] = secrets.token_hex(32)
+    try:
+        state = await core("STATE")
+    except HTTPException as error:
+        if error.status_code != 503:
+            raise
+        state = None
+    return project(state, view, request.session, role)
+
+
+@app.post("/api/patient/register")
+async def register(body: Registration, request: Request):
+    owner = request.session.get("patient_owner")
+    if not owner:
+        raise HTTPException(409, "請先載入病患頁面。")
+    symptoms = " ".join(body.symptoms.split())
+    if not symptoms or any(ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF for char in symptoms):
+        raise HTTPException(422, "請輸入有效的症狀描述。")
+    state = await core("STATE")
+    if owned_patient(state, request.session):
+        raise HTTPException(409, "目前已有掛號案件。")
+    return public_patient(await core("REGISTER", owner, body.location, symptoms), True)
+
+
+@app.post("/api/patient/help")
+async def help_patient(request: Request):
+    patient = owned_patient(await core("STATE"), request.session)
+    if not patient:
+        raise HTTPException(404, "找不到目前案件。")
+    return await core("HELP", patient["id"], patient["owner"])
+
+
+@app.post("/api/patient/new")
+async def new_case(request: Request):
+    patient = owned_patient(await core("STATE"), request.session)
+    if patient and patient["status"] != "discharged":
+        raise HTTPException(409, "目前案件尚未結束。")
+    request.session.pop("demo_case", None)
+    request.session["patient_owner"] = secrets.token_hex(32)
+    return {"ok": True}
+
+
+@app.post("/api/demo/claim/{code}")
+async def claim_demo(code: Literal["P08", "P07", "P06"], request: Request):
+    require_demo()
+    state = await core("STATE")
+    owners = {"P08": "@p08", "P07": "@p07", "P06": "@waiting"}
+    patient = next((p for p in state["patients"] if p["owner"] == owners[code]), None)
+    if not patient:
+        raise HTTPException(404, "請先由醫護端載入對應的展示場景。")
+    current = owned_patient(state, request.session)
+    if current and current["id"] != patient["id"] and current["status"] != "discharged":
+        raise HTTPException(409, "這個瀏覽器已有案件，請使用另一個瀏覽器或無痕視窗。")
+    request.session["demo_case"] = [state["instance"], patient["id"]]
+    return public_patient(patient, True)
+
+
+@app.post("/api/staff/login")
+async def login(body: Login, request: Request):
+    if not STAFF_PASSWORD:
+        raise HTTPException(503, "請先設定院內帳密。")
+    user_ok = secrets.compare_digest(body.username.encode(), STAFF_USER.encode())
+    password_ok = secrets.compare_digest(body.password.encode(), STAFF_PASSWORD.encode())
+    if not (user_ok and password_ok):
+        raise HTTPException(401, "院內帳號或密碼錯誤。")
+    request.session["staff"] = True
+    return {"ok": True}
+
+
+@app.post("/api/staff/logout")
+async def logout(request: Request):
+    request.session.pop("staff", None)
+    return {"ok": True}
+
+
+@app.post("/api/staff/task/{task_id}")
+async def task_action(task_id: int, body: TaskAction, request: Request):
+    require_staff(request.session, body.role, NURSES)
+    value = body.patient if body.action == "link" else body.level
+    return await core("TASK", body.role, task_id, body.lease,
+                      body.action, value, int(body.needs_bed), body.instance)
+
+
+@app.post("/api/staff/triage/{patient_id}")
+async def triage(patient_id: int, body: Triage, request: Request):
+    require_staff(request.session, body.role, NURSES)
+    return public_patient(await core("TRIAGE", body.role, patient_id, body.level, int(body.needs_bed)), True)
+
+
+@app.post("/api/staff/visit/{patient_id}")
+async def visit(patient_id: int, body: Visit, request: Request):
+    require_staff(request.session, body.role, DOCTORS)
+    return public_patient(await core("VISIT", body.role, patient_id, body.action, body.outcome), True)
+
+
+@app.post("/api/staff/bed/{patient_id}/release")
+async def release(patient_id: int, body: RoleAction, request: Request):
+    require_staff(request.session, body.role)
+    return public_patient(await core("RELEASE", body.role, patient_id))
+
+
+@app.post("/api/demo/load")
+async def load_demo(body: Demo, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("DEMO", body.scenario)
+
+
+@app.post("/api/demo/bell")
+async def simulate_bell(request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("BELL")
+
+
+@app.websocket("/ws/{view}")
+async def websocket_feed(websocket: WebSocket, view: Literal["patient", "staff", "dashboard"]):
+    origin = websocket.headers.get("origin")
+    if origin and urlsplit(origin).netloc != websocket.headers.get("host"):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    feed = websocket.app.state.feed
+    role = websocket.query_params.get("role")
+    last_version = object()
+    elapsed = 0
+    sequence = -1
+    try:
+        while True:
+            async with feed.changed:
+                await feed.changed.wait_for(lambda: sequence != feed.sequence)
+                sequence, state = feed.sequence, feed.state
+            version = (state["instance"], state["revision"]) if state else None
+            if version != last_version or elapsed >= 8:
+                await websocket.send_json(project(state, view, websocket.session, role))
+                last_version, elapsed = version, 0
+            elapsed += 1
+    except (WebSocketDisconnect, OSError):
+        return

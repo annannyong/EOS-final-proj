@@ -1,0 +1,178 @@
+import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream, taskStatus } from "./shared.js";
+
+const identity = $("#identity");
+const content = $("#content");
+let role = sessionStorage.getItem("er-role") || "N03";
+let lastMarkup = "";
+let currentRole = "";
+let busy = false;
+
+function levelField(optional = false, existing = 0) {
+  return `<label>模擬檢傷級別<select name="level">${optional ? '<option value="0">保留原級別</option>' : ""}
+    ${[1, 2, 3, 4, 5].map(i => `<option value="${i}" ${(existing || (optional ? 0 : 3)) === i ? "selected" : ""}>第 ${i} 級</option>`).join("")}
+  </select></label>`;
+}
+
+const bedField = (checked = false) =>
+  `<label class="check"><input type="checkbox" name="needs_bed" ${checked ? "checked" : ""}>評估需床</label>`;
+
+function taskCard(task, state) {
+  const patient = state.cases.find(p => p.id === task.patient_id);
+  const heading = [task.patient, locationName(task.location), kindName[task.kind]].filter(Boolean).join("｜");
+  const form = (action, inner) =>
+    `<form class="stack" data-action="task" data-id="${task.id}" data-lease="${task.lease}" data-instance="${state.instance}" data-step="${action}">${inner}</form>`;
+  let next;
+  if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
+  else if (task.status === "en_route") next = form("arrive", "<button>已抵達</button>");
+  else if (task.kind === "site" && !task.patient) {
+    next = form("link", state.nearby.length ?
+      `<label>現場病患<select name="patient" required><option value="">請選擇病患</option>
+        ${state.nearby.map(p => `<option value="${p.id}">${p.code}｜${patientStatus[p.status]}</option>`).join("")}
+      </select></label><button>確認病患</button>` : '<p class="muted">現場目前沒有可關聯的掛號案件。</p>');
+  } else {
+    next = form("complete", task.kind === "escort" ? "<button>完成帶位</button>" :
+      `${levelField(true)}${bedField(patient?.needs_bed)}<button>完成評估</button>`);
+  }
+  return `<section class="panel stack ${task.kind !== "escort" ? "aid" : ""}">
+    <div class="case-heading"><h2>${heading}</h2>${pill(taskStatus[task.status], "warn")}</div>
+    ${patient ? `<p class="muted">症狀：${escapeHtml(patient.symptoms)}</p>` : ""}
+    ${task.timed_out ? '<p class="muted">接單已逾時，可能改派。</p>' : ""}
+    ${task.ack_seconds !== null ? `<p class="muted">通報至接單 ${task.ack_seconds} 秒${task.travel_seconds !== null ?
+      `｜接單至抵達 ${task.travel_seconds} 秒` : ""}</p>` : ""}
+    ${next}</section>`;
+}
+
+function triagePanel(state) {
+  if (!state.can_triage) return "";
+  return `<section class="panel"><h2>待檢傷名單</h2>${state.triage.length ? state.triage.map(p =>
+    `<details class="subcard" data-case="${p.id}"><summary>${p.code}｜${locationName(p.location)}</summary>
+      <p class="muted">症狀：${escapeHtml(p.symptoms)}</p>
+      <form class="stack" data-action="triage" data-id="${p.id}">${levelField()}${bedField()}<button>完成檢傷</button></form>
+    </details>`).join("") : '<p class="muted">目前沒有待檢傷病患。</p>'}</section>`;
+}
+
+function roomPanel(state) {
+  if (!state.room) return "";
+  const patient = state.cases.find(p => p.id === state.room.patient_id);
+  if (!patient) return `<section class="panel"><h2>${locationName(state.room.location)}</h2><p class="muted">診間可用，等待叫號。</p></section>`;
+  const called = patient.status === "called";
+  return `<section class="panel stack"><div class="case-heading"><h2>${locationName(state.room.location)}｜${patient.code}</h2>${pill(patientStatus[patient.status], "warn")}</div>
+    <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
+    <form class="stack" data-action="visit" data-id="${patient.id}" data-step="${called ? "start" : "finish"}">
+    ${called ? "<button>開始看診</button>" : `<label>看診後安排<select name="outcome">
+      <option value="leave">離院</option><option value="bed" ${patient.needs_bed ? "selected" : ""}>等待病床</option>
+    </select></label><button>完成看診</button>`}</form></section>`;
+}
+
+function render(state) {
+  if (!state.authenticated) {
+    identity.innerHTML = "";
+    currentRole = "";
+  } else if (state.roles?.length) {
+    if (!state.roles.includes(role)) role = "N03";
+    if (currentRole !== role) {
+      identity.innerHTML = `<section class="panel stack">
+        <h2 class="identity-heading">目前身分：${role} ${roleName(role)}</h2>
+        <div class="role-controls"><label>切換角色<select id="role">
+          ${state.roles.map(id => `<option ${id === role ? "selected" : ""} value="${id}">${id} ${roleName(id)}</option>`).join("")}
+        </select></label><button id="logout" class="secondary">登出</button></div></section>`;
+      currentRole = role;
+    }
+  }
+
+  let markup;
+  if (!state.authenticated) {
+    markup = `<section class="panel"><h2>院內登入</h2><form class="stack" data-action="login">
+      <label>帳號<input name="username" autocomplete="username" required></label>
+      <label>密碼<input type="password" name="password" autocomplete="current-password" required></label>
+      <button>登入</button></form></section>`;
+  } else if (!state.online || state.role !== role) {
+    markup = '<section class="panel">等待 RPi 同步醫護任務。</section>';
+  } else {
+    markup = state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) + roomPanel(state);
+    if (role.startsWith("D") && !state.room)
+      markup += '<section class="panel"><h2>支援待命</h2><p class="muted">急救室與手術室的完整排程待下一階段。</p></section>';
+    if (state.beds.length) markup += `<section class="panel stack"><h2>留床病患</h2>${state.beds.map(p =>
+      `<form class="buttons" data-action="bed" data-id="${p.id}"><button class="secondary">${p.location}｜${p.code}｜釋出床位</button></form>`).join("")}</section>`;
+    if (state.demo) markup += `<section class="panel"><details id="demo"><summary>展示控制</summary><div class="stack">
+      <p class="muted">載入場景會清除目前的展示資料。</p><div class="buttons">
+      <button class="secondary" data-demo="consult">載入 P08 看診與求助</button>
+      <button class="secondary" data-demo="routine">載入 P07 一般看診</button>
+      <button class="secondary" data-demo="preempt">載入搶占</button>
+      <button class="secondary" data-demo="bell">模擬候診區 A 按鈴</button></div></div></details></section>`;
+  }
+  if (markup === lastMarkup) return;
+  const open = new Set($$("details[open]", content).map(el => el.id || el.dataset.case));
+  const forms = $$("form", content).map(form => [form.dataset, new FormData(form)]);
+  content.innerHTML = markup;
+  for (const details of $$("details", content))
+    details.open = open.has(details.id || details.dataset.case);
+  for (const form of $$("form", content)) {
+    const previous = forms.find(([data]) => ["action", "id", "lease", "step"].every(name => data[name] === form.dataset[name]));
+    if (!previous) continue;
+    for (const el of form.elements) {
+      if (!el.name || el.type === "password") continue;
+      const value = previous[1].get(el.name);
+      if (el.type === "checkbox") el.checked = value === "on";
+      else if (el.type !== "select-one" || [...el.options].some(option => option.value === value))
+        el.value = value ?? "";
+    }
+  }
+  lastMarkup = markup;
+}
+
+const feed = stream("staff", render, () => role);
+feed.start();
+
+async function run(url, body, restart = false, message = "") {
+  if (busy) return;
+  busy = true;
+  notice();
+  try {
+    await request(url, body);
+    if (restart) await feed.start();
+    else await feed.refresh();
+    if (message) notice(message);
+  } catch (error) {
+    notice(error.message, true);
+    await feed.refresh();
+  } finally {
+    busy = false;
+  }
+}
+
+identity.addEventListener("change", (event) => {
+  if (event.target.id !== "role") return;
+  role = event.target.value;
+  sessionStorage.setItem("er-role", role);
+  notice();
+  content.innerHTML = '<section class="panel">正在載入角色任務…</section>';
+  lastMarkup = "";
+  feed.start();
+});
+identity.addEventListener("click", (event) => {
+  if (event.target.id === "logout") run("/api/staff/logout", {}, true);
+});
+content.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const data = Object.fromEntries(new FormData(form));
+  const { action, id, lease, step, instance } = form.dataset;
+  if (action === "login") run("/api/staff/login", data, true);
+  if (action === "task") run(`/api/staff/task/${id}`, {
+    role, instance, lease: Number(lease), action: step, patient: Number(data.patient || 0),
+    level: Number(data.level || 0), needs_bed: data.needs_bed === "on"
+  });
+  if (action === "triage") run(`/api/staff/triage/${id}`, {
+    role, level: Number(data.level), needs_bed: data.needs_bed === "on"
+  });
+  if (action === "visit") run(`/api/staff/visit/${id}`, {
+    role, action: step, outcome: data.outcome || "leave"
+  });
+  if (action === "bed") run(`/api/staff/bed/${id}/release`, { role });
+});
+content.addEventListener("click", (event) => {
+  const scenario = event.target.closest("[data-demo]")?.dataset.demo;
+  if (scenario === "bell") run("/api/demo/bell", {}, false, "RPi 已收到候診區 A 的求助鈴。");
+  else if (scenario) run("/api/demo/load", { scenario }, false, "已載入展示場景。");
+});

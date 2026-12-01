@@ -1,0 +1,131 @@
+import { $, escapeHtml, locationName, notice, patientStatus, pill, request, stream } from "./shared.js";
+
+const content = $("#content");
+let lastMarkup = "";
+let waiting;
+let busy = false;
+
+function waitLabel(seconds) {
+  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+function updateClock() {
+  const clock = $("#waiting-time");
+  if (clock && waiting) {
+    const elapsed = waiting.live ? Math.floor((performance.now() - waiting.sample) / 1000) : 0;
+    clock.textContent = waitLabel(waiting.seconds + elapsed);
+  }
+}
+setInterval(updateClock, 250);
+
+function rescueMarkup(task) {
+  if (!task) return "";
+  const titles = {
+    queued: "已通報，等待人員接手",
+    assigned: "已通報，等待護理師接單",
+    en_route: "護理師已接單，正在前往",
+    arrived: "醫護已抵達，正在評估",
+    done: "護理師已完成評估"
+  };
+  const step = ["queued", "assigned", "en_route", "arrived", "done"].indexOf(task.status);
+  const steps = [["已通報", [0, 1]], ["已有人接單", [2]], ["醫護已抵達", [3]], ["已完成", [4]]];
+  return `<details class="panel aid" id="help-progress"><summary>查看求助進度</summary>
+    <p><strong>${titles[task.status]}</strong>｜${locationName(task.location)}</p>
+    <ol class="task-steps">${steps.map(([label, indexes]) =>
+      `<li class="${indexes.includes(step) ? "current" : ""}">${label}</li>`).join("")}</ol></details>`;
+}
+
+function render(state) {
+  if (!state.online) {
+    if (!waiting) content.innerHTML = '<section class="panel">等待 RPi 同步。掛號及求助需由 RPi 確認。</section>';
+    if (waiting) {
+      updateClock();
+      waiting.seconds += waiting.live ? Math.floor((performance.now() - waiting.sample) / 1000) : 0;
+      waiting.live = false;
+    }
+    lastMarkup = "";
+    return;
+  }
+  const { patient, task } = state;
+  if (patient) waiting = { live: patient.waiting_clock, seconds: patient.wait_seconds, sample: performance.now() };
+  else waiting = undefined;
+  const liveTask = task && task.status !== "done";
+  const markup = patient ? `
+    <section class="panel stack">
+      <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(patientStatus[patient.status])}</div>
+      <dl class="case-details">
+        <div><dt>目前位置</dt><dd>${patient.status === "discharged" ? "已離院" : locationName(patient.location)}</dd></div>
+        <div><dt>要去的位置</dt><dd>${locationName(patient.destination)}</dd></div>
+        <div><dt>等待時間</dt><dd id="waiting-time"></dd></div>
+        <div><dt>檢傷級別</dt><dd>${patient.level ? `第 ${patient.level} 級` : "尚未檢傷"}</dd></div>
+      </dl>
+      ${patient.status === "called" ? `<p class="call">請至${locationName(patient.destination)}，由醫師確認開始看診。</p>` : ""}
+      ${patient.status === "triage" ? '<p class="muted">請在目前位置等候護理師檢傷。</p>' : ""}
+      ${patient.status === "waiting" ? '<p class="muted">請留意診間叫號。</p>' : ""}
+      ${patient.status === "wait_bed" ? '<p class="muted">請在目前位置等候床位。</p>' : ""}
+      ${patient.status === "discharged" ? '<button data-action="new" class="secondary">開始新掛號</button>' :
+        liveTask ? '<button data-action="progress" class="secondary">查看求助進度</button>' :
+          '<button data-action="help" class="danger">緊急求助</button>'}
+    </section>${rescueMarkup(task)}` :
+    `<section class="panel"><h2>新增掛號</h2>
+      <form id="registration" class="stack">
+        <label>症狀描述<textarea name="symptoms" maxlength="120" required placeholder="例如：頭暈、胸悶"></textarea></label>
+        <label>候診位置<select name="location" required><option value="">請選擇位置</option><option value="A">候診區 A</option></select></label>
+        <button>確認掛號</button>
+      </form></section>
+      ${state.demo ? `<section class="panel"><h2>展示案件</h2><div class="buttons">
+        ${["P08", "P06", "P07"].map(code =>
+          `<button class="secondary" data-action="claim" data-code="${escapeHtml(code)}">開啟 ${code}</button>`).join("")}
+      </div></section>` : ""}`;
+  if (markup !== lastMarkup) {
+    const open = $("#help-progress")?.open;
+    const draft = $("#registration");
+    const values = draft ? new FormData(draft) : null;
+    content.innerHTML = markup;
+    const replacement = $("#registration");
+    if (replacement && values) {
+      replacement.elements.symptoms.value = values.get("symptoms");
+      replacement.elements.location.value = values.get("location");
+    }
+    if (task && (open || liveTask)) $("#help-progress").open = true;
+    lastMarkup = markup;
+  }
+  updateClock();
+}
+
+const feed = stream("patient", render);
+feed.start();
+
+async function run(url, body, restart = false) {
+  if (busy) return;
+  busy = true;
+  notice();
+  try {
+    await request(url, body);
+    if (restart) await feed.start();
+    else await feed.refresh();
+  } catch (error) {
+    notice(error.message, true);
+    await feed.refresh();
+  } finally {
+    busy = false;
+  }
+}
+
+content.addEventListener("submit", (event) => {
+  event.preventDefault();
+  run("/api/patient/register", Object.fromEntries(new FormData(event.target)));
+});
+content.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  if (button.dataset.action === "help") run("/api/patient/help", {});
+  if (button.dataset.action === "new") run("/api/patient/new", {}, true);
+  if (button.dataset.action === "claim") run(`/api/demo/claim/${button.dataset.code}`, {}, true);
+  if (button.dataset.action === "progress") {
+    const progress = $("#help-progress");
+    progress.open = true;
+    progress.scrollIntoView({ block: "nearest" });
+    $("summary", progress).focus();
+  }
+});

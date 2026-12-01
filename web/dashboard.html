@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1826">
+  <title>即時調度｜ER Command</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/dashboard.js"></script>
+</head>
+<body data-view="dashboard">
+  <header class="top">
+    <a class="brand" href="/dashboard"><span class="mark" aria-hidden="true">+</span><span>ER Command <small>急診掛號與即時調度</small></span></a>
+    <nav aria-label="入口"><a href="/patient">病患入口</a><a href="/staff">醫護入口</a></nav>
+    <span id="connection" class="connection" role="status">連線中…</span>
+  </header>
+  <main class="dashboard">
+    <div class="dashboard-heading">
+      <div class="page-heading"><h1>急診即時調度</h1><p>追蹤急診區域、醫護與求助案件。</p></div>
+      <div id="metrics" class="metrics" aria-label="急診概況"></div>
+    </div>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="dashboard-grid">
+      <section class="panel map-panel" aria-labelledby="map-title">
+        <div class="panel-heading"><h2 id="map-title">急診平面圖</h2><div class="legend"><span>● 可用</span><span>● 使用中</span><span>● 求助</span></div></div>
+        <div class="map-scroll">
+          <div id="floor" class="floor" aria-label="急診樓層配置">
+            <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
+            <div class="hall vertical" aria-hidden="true"></div>
+            <section class="room zone-a" data-location="A"><h3>候診區 A</h3><div class="room-info"></div></section>
+            <section class="room zone-r1" data-location="R1"><h3>診療室 1</h3><div class="room-info"></div></section>
+            <section class="room zone-r2" data-location="R2"><h3>診療室 2</h3><div class="room-info"></div></section>
+            <section class="room zone-r3" data-location="R3"><h3>診療室 3</h3><div class="room-info"></div></section>
+            <section class="room zone-station" data-location="NS"><h3>護理站</h3><div class="room-info"></div></section>
+            <section class="room zone-beds"><h3>照護／觀察區</h3><div id="beds" class="beds"></div></section>
+            <section class="room zone-er" data-location="ER"><h3>急救室</h3><div class="room-info"></div></section>
+            <section class="room zone-or" data-location="OR"><h3>手術室</h3><div class="room-info"></div></section>
+            <div id="people" class="people"></div>
+          </div>
+        </div>
+        <div id="nurse-status" class="nurse-status" aria-live="polite"></div>
+      </section>
+      <aside class="activity">
+        <section class="panel">
+          <div class="panel-heading"><h2>醫護任務</h2><span id="task-count" class="pill">0</span></div>
+          <div id="tasks" class="activity-list"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><h2>最近事件</h2></div>
+          <ol id="events" class="event-list"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
