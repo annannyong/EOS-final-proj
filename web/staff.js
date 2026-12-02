@@ -46,7 +46,8 @@ function taskCard(task, state) {
     <div class="case-heading"><h2>${heading}</h2>${pill(task.kind === "triage" ? "檢傷中" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
     ${task.kind === "transport" ? `<dl class="case-details"><div><dt>接人地點</dt><dd>${locationName(task.location)}</dd></div>
       <div><dt>目的床號</dt><dd>${task.destination}</dd></div><div><dt>移動式推床</dt><dd>${task.trolley}</dd></div></dl>` : ""}
-    ${task.source === "simulation" ? pill(task.manual ? "模擬任務｜人工接管" : "模擬任務｜自動執行") : ""}
+    ${task.auto_managed ? pill("自動執行") : task.manual ? pill("人工接管") : ""}
+    ${task.auto_managed ? form("takeover", '<button class="secondary">接管此任務</button>') : ""}
     ${patient ? `<p class="muted">症狀：${escapeHtml(patient.symptoms)}</p>` : ""}
     ${task.timed_out ? '<p class="muted">接單已逾時，可能改派。</p>' : ""}
     ${task.ack_seconds !== null ? `<p class="muted">通報至接單 ${task.ack_seconds} 秒${task.travel_seconds !== null ?
@@ -74,6 +75,8 @@ function roomPanel(state) {
       ${pill(patientStatus[patient.status], "warn")}<p class="muted">等候護理師接走病患後釋出診間。</p></section>`;
   return `<section class="panel stack"><div class="case-heading"><h2>${locationName(state.room.location)}｜${patient.code}</h2>${pill(patientStatus[patient.status], "warn")}</div>
     <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
+    ${patient.auto_managed ? `<form data-action="visit" data-id="${patient.id}" data-step="takeover">
+      <button class="secondary">接管診療</button></form>` : ""}
     <form class="stack" data-action="visit" data-id="${patient.id}" data-step="${called ? "start" : "finish"}">
     ${called ? "<button>開始看診</button>" : `<label>看診後安排<select name="outcome">
       <option value="leave">離院</option><option value="bed" ${patient.needs_bed ? "selected" : ""}>等待病床</option>

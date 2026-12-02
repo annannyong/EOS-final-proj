@@ -60,7 +60,7 @@ function render(state) {
         <div><dt>目前位置</dt><dd>${patient.status === "discharged" ? "已離院" : locationName(patient.location)}</dd></div>
         <div><dt>${["bed_reserved", "moving_bed", "bed"].includes(patient.status) ? "目的床號" : "要去的位置"}</dt><dd>${locationName(patient.destination || (patient.status === "bed" ? patient.location : null))}</dd></div>
         <div><dt>等待時間</dt><dd id="waiting-time"></dd></div>
-        <div><dt>檢傷級別</dt><dd>${patient.level ? `第 ${patient.level} 級` : "尚未檢傷"}</dd></div>
+        <div><dt>檢傷級別</dt><dd>${patient.level && !["triage", "triaging"].includes(patient.status) ? `第 ${patient.level} 級` : "尚未完成檢傷"}</dd></div>
       </dl>
       ${patient.status === "called" ? `<p class="call">請至${locationName(patient.destination)}，由醫師確認開始看診。</p>` : ""}
       ${patient.status === "triage" ? '<p class="muted">請在目前位置等候護理師檢傷。</p>' : ""}

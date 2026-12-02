@@ -547,6 +547,106 @@ class DemoTest(unittest.TestCase):
         self.action(simulated, "arrive", client=staff_phone)
         self.action(simulated, "complete", client=staff_phone)
 
+    def test_phone_and_system_patients_share_automatic_workflow(self):
+        phone, before = self.register()
+        self.assertFalse(before["auto_managed"])
+        self.simulation("start", initial=10, interval=120, speed=4)
+        later_phone, later = self.register()
+        self.assertTrue(later["auto_managed"])
+        aid = later_phone.send("/api/patient/help", {})
+        self.assertEqual((aid["source"], aid["patient"], aid["priority"], aid["auto_managed"]),
+                         ("mobile", later["code"], 0, True))
+        self.assertEqual(later_phone.send("/api/patient/help", {})["id"], aid["id"])
+        seen, aid_stages = set(), set()
+        mixed_nursing = mixed_rooms = False
+        end = time.monotonic() + 32
+        while time.monotonic() < end:
+            state = self.staff.state()
+            people = {p["id"]: p for p in state["patients"]}
+            p = people[before["id"]]
+            self.assertEqual(p["code"], "P07")
+            self.assertFalse(p["simulated"])
+            self.assertTrue(p["auto_managed"])
+            self.assertEqual(state["attendance"], {"phone_registered": 2, "system_generated": 10})
+            seen.add(p["status"])
+            nursing = {t["patient"][0] for t in state["tasks"] if t["nurse"] and t["auto_managed"] and t["patient"]}
+            mixed_nursing |= nursing == {"P", "S"}
+            rooms = {people[r["patient_id"]]["code"][0] for r in state["rooms"] if r["patient_id"]}
+            mixed_rooms |= rooms == {"P", "S"}
+            self.assertEqual(len([t for t in state["trolleys"] if t["task_id"]]),
+                             len({t["task_id"] for t in state["trolleys"] if t["task_id"]}))
+            task = next((t for t in [*state["tasks"], *state["history"]] if t["id"] == aid["id"]), None)
+            if task:
+                aid_stages.add(task["status"])
+                if task["status"] in {"en_route", "arrived", "done"}:
+                    self.assertTrue(task["route_simulated"])
+            if p["status"] == "discharged":
+                break
+            time.sleep(.06)
+        self.assertTrue({"triaging", "called", "consulting", "bed_reserved", "moving_bed", "bed", "discharged"} <= seen,
+                        seen)
+        self.assertTrue({"en_route", "arrived", "done"} <= aid_stages, aid_stages)
+        self.assertTrue(mixed_nursing and mixed_rooms)
+        self.assertEqual(phone.state("patient")["patient"]["status"], "discharged")
+
+    def test_paused_phone_aid_survives_scene_reset_and_resumes(self):
+        phone, patient = self.register()
+        aid = phone.send("/api/patient/help", {})
+        self.assertFalse(aid["auto_managed"])
+        self.simulation("start", initial=10, interval=120)
+        self.wait_for_dashboard(lambda state: any(t["id"] == aid["id"] and t["status"] == "en_route"
+                                                for t in state["tasks"]))
+        pause = self.simulation("pause")
+
+        def current_aid():
+            return phone.state("patient")["task"]
+
+        frozen = current_aid()
+        self.assertEqual(frozen["status"], "en_route")
+        time.sleep(.55)
+        self.assertEqual(current_aid(), frozen)
+        self.assertEqual(self.staff.state()["simulation"]["clock_ms"], pause["clock_ms"])
+        self.simulation("reset", initial=12, interval=120, speed=2, seed=77)
+        new = current_aid()
+        self.assertEqual((new["id"], new["lease"], new["status"]), (aid["id"], frozen["lease"], "en_route"))
+        self.assertEqual(new["route_at"], frozen["route_at"] - pause["clock_ms"])
+        self.assertEqual(phone.state("patient")["patient"]["id"], patient["id"])
+        self.assertEqual(self.staff.state()["attendance"], {"phone_registered": 1, "system_generated": 12})
+        self.simulation("start")
+        self.wait_for_dashboard(lambda state: any(t["id"] == aid["id"] and t["status"] == "done"
+                                                for t in state["history"]))
+
+    def test_staff_takeover_freezes_auto_work_but_allows_manual_actions(self):
+        self.simulation("start", initial=10, interval=120)
+        phone, case = self.register()
+        aid = phone.send("/api/patient/help", {})
+        moving_state = self.wait_for_dashboard(lambda state: any(
+            t["id"] == aid["id"] and t["status"] == "en_route" for t in state["tasks"]))
+        moving = next(t for t in moving_state["tasks"] if t["id"] == aid["id"])
+        self.simulation("pause")
+        second_phone = self.browser()
+        second_phone.login()
+        wrong = "N02" if moving["nurse"] != "N02" else "N01"
+        self.action(moving, "takeover", role=wrong, client=second_phone, status=409)
+        taken = self.action(moving, "takeover", client=second_phone)
+        self.assertEqual((taken["status"], taken["auto_managed"], taken["route_simulated"], taken["manual"]),
+                         ("en_route", False, False, True))
+        self.action(moving, "takeover", status=409)
+        self.action(moving, "arrive")
+        self.action(moving, "complete", client=second_phone)
+        self.assertEqual(phone.state("patient")["task"]["status"], "done")
+        self.assertTrue(self.case_state(case)["auto_managed"])
+
+        before = self.simulation("start")["clock_ms"]
+        state = self.wait_for_dashboard(lambda state: any(
+            p["id"] == case["id"] and p["status"] in {"called", "consulting"} for p in state["patients"]))
+        doctor = next(r["doctor"] for r in state["rooms"] if r["patient_id"] == case["id"])
+        owned = self.visit(case, "takeover", doctor=doctor)
+        self.assertFalse(owned["auto_managed"])
+        self.simulation("configure", interval=120, speed=4)
+        self.wait_for_dashboard(lambda state: state["simulation"]["clock_ms"] > before + 16000)
+        self.assertEqual(self.case_state(case)["status"], owned["status"])
+
     def test_simulated_timeout_and_bed_pressure(self):
         self.simulation("reset", initial=15, interval=3, speed=4)
         self.simulation("event", event="timeout")

@@ -120,7 +120,7 @@ class RoleAction(BaseModel):
 class TaskAction(RoleAction):
     instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
     lease: int = Field(gt=0)
-    action: Literal["accept", "arrive", "link", "complete", "pickup", "deliver"]
+    action: Literal["accept", "arrive", "link", "complete", "pickup", "deliver", "takeover"]
     patient: int = Field(default=0, ge=0)
     level: int = Field(default=0, ge=0, le=5)
     needs_bed: bool = False
@@ -131,7 +131,7 @@ class TriageStart(RoleAction):
 
 
 class Visit(RoleAction):
-    action: Literal["start", "finish"]
+    action: Literal["start", "finish", "takeover"]
     outcome: Literal["leave", "bed"] = "leave"
 
 
@@ -202,7 +202,7 @@ def project(state, view, session, role=None):
                 "task": task, "transport": transport}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
-                  "simulation", "statistics")
+                  "simulation", "attendance", "statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]

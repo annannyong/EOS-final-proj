@@ -306,7 +306,8 @@ export function createFloor() {
         paint(actor, pose, pose.finished ? "at_door" : "en_route", pose.finished ? "門口等候" : "前往");
       } else if (task?.status === "arrived") {
         const elapsed = clock(time, task.arrival_simulated) - task.arrival_at;
-        const progress = reduceMotion.matches || !task.arrival_at ? 1 : elapsed / 1000;
+        const hasArrival = task.arrival_simulated || task.arrival_at !== 0;
+        const progress = reduceMotion.matches || !hasArrival ? 1 : elapsed / 1000;
         const approach = route({ ...actor, cartSlot: task.origin_trolley }, task.origin, false, task.location, true);
         const insidePath = route(actor, task.location, true, task.location, false);
         const points = [...remainingPath(approach, ratio, task.route_elapsed / state.walk_ms), ...insidePath];

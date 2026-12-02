@@ -6,7 +6,7 @@ import { createFloor } from "./floor.js";
 const floor = createFloor();
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
-const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "自動", scenario: "情境", staff: "人工" };
+const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "系統", scenario: "情境", staff: "院內派工" };
 const eventNames = {
   gpio: "GPIO", demo: "按鈴", ambulance: "救護車", preempt: "搶占",
   timeout: "逾時", surge: "同時求助", simulation: "模擬", support: "支援", bed_pressure: "床位",
@@ -68,7 +68,9 @@ function displayStage(task) {
 }
 
 function taskCard(task) {
-  const label = task.source === "simulation" && task.manual ? "手機接管" : sourceNames[task.source];
+  const source = sourceNames[task.source];
+  const label = task.manual ? `${source}・人工接管` :
+    task.auto_managed ? `${source}・自動執行` : source;
   return `<article data-task="${task.id}" class="${urgentKind(task.kind) ? "urgent" : ""}">
       <div class="task-title"><h4>${task.patient ? `${escapeHtml(task.patient)}｜` : ""}${kindName[task.kind]}</h4><small>${label}</small></div>
       <p>${locationName(task.location)}${task.destination ? ` → ${task.destination}` : ""}｜${task.nurse || "等待護理人力"}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
@@ -113,6 +115,7 @@ function monitoring(state) {
   const busyDoctors = state.staff.filter(s => s.id.startsWith("D") && s.status === "busy").length;
   $("#metrics").innerHTML = [
     ["等待檢傷／候診", waiting], ["使用中診間", `${busyRooms} / ${state.rooms.length}`],
+    ["系統產生病患", state.attendance.system_generated], ["手機掛號病患", state.attendance.phone_registered],
     ["進行中求助", urgent.length], ["可用床位", `${freeBeds} / ${state.beds.length}`],
   ].map(([label, count]) => `<div class="metric">${label}<strong>${count}</strong></div>`).join("");
   $("#walk-speed").textContent = `步行動畫 ${state.walk_ms / 1000} 秒`;
