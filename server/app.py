@@ -23,6 +23,7 @@ STAFF_PASSWORD = os.getenv("ER_STAFF_PASSWORD", "er-demo" if DEMO else "")
 NURSES = {f"N{i:02}" for i in range(1, 6)}
 DOCTORS = {f"D{i:02}" for i in range(1, 4)}
 SPECIALISTS = {f"D{i:02}" for i in range(4, 7)}
+VISIT_ROLES = DOCTORS | {"D04"}
 ROLES = NURSES | DOCTORS | SPECIALISTS
 ERRORS = {
     "invalid": "資料格式不正確。",
@@ -37,7 +38,7 @@ ERRORS = {
 
 
 async def exchange(*parts):
-    reader, writer = await asyncio.open_connection(HOST, PORT, limit=262144)
+    reader, writer = await asyncio.open_connection(HOST, PORT, limit=524288)
     try:
         fields = (CORE_KEY, *parts) if CORE_KEY else parts
         writer.write(("\t".join(map(str, fields)) + "\n").encode())
@@ -139,6 +140,15 @@ class Demo(BaseModel):
     scenario: Literal["consult", "routine", "preempt"]
 
 
+class Simulation(BaseModel):
+    action: Literal["reset", "start", "pause", "configure", "event"]
+    seed: int = Field(default=42, ge=1, le=2147483647)
+    initial: int = Field(default=12, ge=10, le=15)
+    interval: int = Field(default=8, ge=2, le=120)
+    speed: int = Field(default=1, ge=1, le=4)
+    event: Literal["ambulance", "surge", "timeout", "beds"] | None = None
+
+
 def require_staff(session, role=None, allowed=ROLES):
     if not session.get("staff"):
         raise HTTPException(401, "請先登入院內帳號。")
@@ -174,8 +184,9 @@ def owned_patient(state, session):
 
 def project(state, view, session, role=None):
     meta = {"online": state is not None, "demo": DEMO}
-    if view == "staff":
+    if view in {"staff", "dashboard"}:
         meta["authenticated"] = bool(session.get("staff"))
+    if view == "staff":
         meta["roles"] = sorted(ROLES) if meta["authenticated"] else []
     if state is None:
         return meta
@@ -190,12 +201,17 @@ def project(state, view, session, role=None):
                         and t["kind"] != "escort"), key=lambda t: (t["status"] != "done", t["id"]), default=None)
         return {**meta, "patient": public_patient(patient, True) if patient else None, "task": task}
     if view == "dashboard":
-        return {**meta, **{key: state[key] for key in ("rooms", "beds", "resources", "staff", "events")},
-                "patients": [public_patient(p) for p in state["patients"]], "tasks": active_tasks(state)}
+        fields = ("rooms", "beds", "resources", "staff", "events", "clock_ms", "walk_ms",
+                  "simulation", "statistics")
+        tasks = active_tasks(state)
+        finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
+                          key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
+        return {**meta, **{key: state[key] for key in fields}, "history": finished,
+                "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
     if not meta["authenticated"] or role not in ROLES:
         return meta
     tasks = [task for task in active_tasks(state) if task["nurse"] == role]
-    room = next((r for r in state["rooms"] if r["doctor"] == role), None)
+    room = next((r for r in [*state["rooms"], *state["resources"]] if r.get("doctor") == role), None)
     cases = {task["patient_id"] for task in tasks}
     if room:
         cases.add(room["patient_id"])
@@ -327,7 +343,7 @@ async def triage(patient_id: int, body: Triage, request: Request):
 
 @app.post("/api/staff/visit/{patient_id}")
 async def visit(patient_id: int, body: Visit, request: Request):
-    require_staff(request.session, body.role, DOCTORS)
+    require_staff(request.session, body.role, VISIT_ROLES)
     return public_patient(await core("VISIT", body.role, patient_id, body.action, body.outcome), True)
 
 
@@ -342,6 +358,21 @@ async def load_demo(body: Demo, request: Request):
     require_demo()
     require_staff(request.session)
     return await core("DEMO", body.scenario)
+
+
+@app.post("/api/demo/simulation")
+async def control_simulation(body: Simulation, request: Request):
+    require_demo()
+    require_staff(request.session)
+    if body.action in {"reset", "start"}:
+        return await core("SIM", body.action, body.seed, body.initial, body.interval, body.speed)
+    if body.action == "configure":
+        return await core("SIM", "configure", body.interval, body.speed)
+    if body.action == "event":
+        if body.event is None:
+            raise HTTPException(422, "請選擇要觸發的事件。")
+        return await core("SIM", "event", body.event)
+    return await core("SIM", body.action)
 
 
 @app.post("/api/demo/bell")

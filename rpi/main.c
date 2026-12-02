@@ -113,7 +113,7 @@ static void serve_client(int fd)
         char reply[REPLY_SIZE + 1];
         if (!complete) strcpy(reply, "{\"error\":\"invalid\"}");
         else if (!authorized(&command)) strcpy(reply, "{\"error\":\"key\"}");
-        else if (!strcmp(command, "BELL")) submit_event(BELL, NULL, reply);
+        else if (!strcmp(command, "BELL")) submit_event(DEMO_BELL, NULL, reply);
         else submit_event(NETWORK, command, reply);
         send_reply(fd, reply);
     }
@@ -135,6 +135,7 @@ int main(void)
     const char *port = setting("ER_CORE_PORT", "7100");
     const char *chip = getenv("ER_GPIO_CHIP");
     int timeout = number(setting("ER_ACK_TIMEOUT", "30"), 1, 3600);
+    int walk_seconds = number(setting("ER_DEMO_WALK_SECONDS", "6"), 1, 30);
     core_key = setting("ER_CORE_KEY", "");
     size_t key_length = strlen(core_key);
     bool loopback = !strcmp(host, "127.0.0.1") || !strcmp(host, "::1") || !strcmp(host, "localhost");
@@ -149,7 +150,7 @@ int main(void)
         perror("listen");
         return EXIT_FAILURE;
     }
-    core_start(timeout);
+    core_start(timeout, walk_seconds);
     if (sem_init(&client_slots, 0, 32)) return EXIT_FAILURE;
     if (pthread_create(&thread, NULL, clock_loop, NULL)) return EXIT_FAILURE;
     if (chip && *chip) {

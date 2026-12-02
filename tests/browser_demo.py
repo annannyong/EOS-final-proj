@@ -57,6 +57,9 @@ def main():
         expect(status).to_contain_text("可派工")
         expect(room).to_contain_text("D02 正在診療 P08")
         expect(dash.locator(".bed")).to_have_count(10)
+        walk_ms = dash.locator("#walk-speed").evaluate(
+            "element => 1000 * Number(element.textContent.match(/[0-9]+/)[0])"
+        )
         expect(patient.locator("body")).not_to_contain_text("切換角色")
         patient.reload()
         expect(patient.locator(".case-id")).to_have_text("P08")
@@ -78,8 +81,8 @@ def main():
         other.get_by_role("button", name="確認掛號").click()
         expect(other.locator(".case-id")).to_have_text("P09")
         expect(patient.get_by_text("護理師已接單，正在前往")).to_be_visible()
-        expect(status).to_contain_text("等待醫護確認抵達", timeout=4500)
-        assert monotonic() - started < 4.4, "N03's route restarted after an unrelated update"
+        expect(status).to_contain_text("等待醫護確認抵達", timeout=walk_ms + 1500)
+        assert monotonic() - started < walk_ms / 1000 + 1.5, "N03's route restarted after an unrelated update"
         dash.reload()
         expect(n03).to_have_attribute("data-stage", "at_door")
         expect(dash.locator("#tasks")).to_contain_text("等待醫護確認抵達")
@@ -95,7 +98,7 @@ def main():
         expect(status).to_contain_text("返回護理站")
         expect(room).not_to_contain_text("P08 求助")
         expect(room).to_contain_text("D02 正在診療 P08")
-        expect(status).to_contain_text("可派工", timeout=5000)
+        expect(status).to_contain_text("可派工", timeout=walk_ms + 2000)
 
         demo_control(nurse, "模擬候診區 A 按鈴")
         expect(dash.locator('[data-location="A"]')).to_contain_text("現場求助")

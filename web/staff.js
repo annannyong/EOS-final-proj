@@ -35,6 +35,7 @@ function taskCard(task, state) {
   }
   return `<section class="panel stack ${task.kind !== "escort" ? "aid" : ""}">
     <div class="case-heading"><h2>${heading}</h2>${pill(taskStatus[task.status], "warn")}</div>
+    ${task.source === "simulation" ? pill(task.manual ? "模擬任務｜人工接管" : "模擬任務｜自動執行") : ""}
     ${patient ? `<p class="muted">症狀：${escapeHtml(patient.symptoms)}</p>` : ""}
     ${task.timed_out ? '<p class="muted">接單已逾時，可能改派。</p>' : ""}
     ${task.ack_seconds !== null ? `<p class="muted">通報至接單 ${task.ack_seconds} 秒${task.travel_seconds !== null ?
@@ -54,7 +55,8 @@ function triagePanel(state) {
 function roomPanel(state) {
   if (!state.room) return "";
   const patient = state.cases.find(p => p.id === state.room.patient_id);
-  if (!patient) return `<section class="panel"><h2>${locationName(state.room.location)}</h2><p class="muted">診間可用，等待叫號。</p></section>`;
+  if (!patient) return `<section class="panel"><h2>${locationName(state.room.location)}</h2>
+    <p class="muted">${state.room.location === "ER" ? "等待急救支援指派。" : "診間可用，等待叫號。"}</p></section>`;
   const called = patient.status === "called";
   return `<section class="panel stack"><div class="case-heading"><h2>${locationName(state.room.location)}｜${patient.code}</h2>${pill(patientStatus[patient.status], "warn")}</div>
     <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
@@ -91,7 +93,7 @@ function render(state) {
   } else {
     markup = state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) + roomPanel(state);
     if (role.startsWith("D") && !state.room)
-      markup += '<section class="panel"><h2>支援待命</h2><p class="muted">急救室與手術室的完整排程待下一階段。</p></section>';
+      markup += '<section class="panel"><h2>支援待命</h2><p class="muted">支援任務指派後會顯示在這裡。</p></section>';
     if (state.beds.length) markup += `<section class="panel stack"><h2>留床病患</h2>${state.beds.map(p =>
       `<form class="buttons" data-action="bed" data-id="${p.id}"><button class="secondary">${p.location}｜${p.code}｜釋出床位</button></form>`).join("")}</section>`;
     if (state.demo) markup += `<section class="panel"><details id="demo"><summary>展示控制</summary><div class="stack">

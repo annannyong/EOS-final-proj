@@ -6,50 +6,100 @@
   <meta name="theme-color" content="#0d1826">
   <title>即時調度｜ER Command</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
   <script type="module" src="/assets/dashboard.js"></script>
 </head>
 <body data-view="dashboard">
   <header class="top">
     <a class="brand" href="/dashboard"><span class="mark" aria-hidden="true">+</span><span>ER Command <small>急診掛號與即時調度</small></span></a>
-    <nav aria-label="入口"><a href="/patient">病患入口</a><a href="/staff">醫護入口</a></nav>
+    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a id="simulation-link" href="#simulation" hidden>模擬控制 ↓</a></nav>
     <span id="connection" class="connection" role="status">連線中…</span>
   </header>
   <main class="dashboard">
     <div class="dashboard-heading">
-      <div class="page-heading"><h1>急診即時調度</h1><p>追蹤急診區域、醫護與求助案件。</p></div>
+      <div class="page-heading"><h1>急診即時調度</h1><p>從到院、檢傷到診療與留觀，追蹤每一次調度。</p></div>
       <div id="metrics" class="metrics" aria-label="急診概況"></div>
     </div>
     <p id="notice" class="notice" role="status" hidden></p>
     <div class="dashboard-grid">
       <section class="panel map-panel" aria-labelledby="map-title">
-        <div class="panel-heading"><h2 id="map-title">急診平面圖</h2><div class="legend"><span>● 可用</span><span>● 使用中</span><span>● 求助</span></div></div>
-        <div class="map-scroll">
-          <div id="floor" class="floor" aria-label="急診樓層配置">
-            <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
-            <div class="hall vertical" aria-hidden="true"></div>
-            <section class="room zone-a" data-location="A"><h3>候診區 A</h3><div class="room-info"></div></section>
-            <section class="room zone-r1" data-location="R1"><h3>診療室 1</h3><div class="room-info"></div></section>
-            <section class="room zone-r2" data-location="R2"><h3>診療室 2</h3><div class="room-info"></div></section>
-            <section class="room zone-r3" data-location="R3"><h3>診療室 3</h3><div class="room-info"></div></section>
-            <section class="room zone-station" data-location="NS"><h3>護理站</h3><div class="room-info"></div></section>
-            <section class="room zone-beds"><h3>照護／觀察區</h3><div id="beds" class="beds"></div></section>
-            <section class="room zone-er" data-location="ER"><h3>急救室</h3><div class="room-info"></div></section>
-            <section class="room zone-or" data-location="OR"><h3>手術室</h3><div class="room-info"></div></section>
-            <div id="people" class="people"></div>
+        <div class="panel-heading map-heading">
+          <h2 id="map-title">急診平面圖</h2>
+          <div class="map-legend" aria-label="人物圖例">
+            <span class="legend-doctor">醫師</span><span class="legend-nurse">護理師</span>
+            <span class="legend-patient">手機病患</span><span class="legend-simulated">模擬病患</span>
           </div>
         </div>
-        <div id="nurse-status" class="nurse-status" aria-live="polite"></div>
+        <div class="map-scroll" tabindex="0" aria-label="可橫向捲動的急診平面圖">
+          <div id="floor" class="floor" aria-label="急診樓層配置">
+            <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
+            <div class="hall service-hall" aria-hidden="true"></div>
+            <div id="ambulance-bay" class="ambulance-bay"><i aria-hidden="true"></i>救護車入口</div>
+            <section class="room zone-a" data-location="A"><h3>候診區 A</h3><div class="room-info"></div><div class="seats" aria-hidden="true"></div></section>
+            <section class="room zone-r1 exam" data-location="R1"><h3>診療室 1</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <section class="room zone-r2 exam" data-location="R2"><h3>診療室 2</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <section class="room zone-r3 exam" data-location="R3"><h3>診療室 3</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <section class="room zone-er exam" data-location="ER"><h3>急救室</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <section class="room zone-entry"><h3>掛號區</h3><div class="counter" aria-hidden="true"></div><span class="entry-label">急診入口</span><span class="exit-label">離院出口</span></section>
+            <section class="room zone-triage" data-location="TRIAGE"><h3>檢傷區</h3><div class="room-info"></div><div class="counter" aria-hidden="true"></div></section>
+            <section class="room zone-station" data-location="NS"><h3>護理站</h3><div class="room-info"></div><div class="counter" aria-hidden="true"></div></section>
+            <section class="room zone-beds"><h3>觀察病床</h3><div id="beds" class="beds"></div></section>
+            <section class="room zone-support"><h3>支援待命區</h3></section>
+            <section class="room zone-or" data-location="OR"><h3>手術室</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <div id="people" class="people" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><span id="walk-speed"></span></div>
       </section>
-      <aside class="activity">
+      <aside class="activity" aria-label="排程與事件">
         <section class="panel">
-          <div class="panel-heading"><h2>醫護任務</h2><span id="task-count" class="pill">0</span></div>
+          <div class="panel-heading"><h2>護理任務</h2><span id="task-count" class="pill">0</span></div>
           <div id="tasks" class="activity-list"></div>
         </section>
         <section class="panel">
-          <div class="panel-heading"><h2>最近事件</h2></div>
+          <div class="panel-heading"><h2>事件紀錄</h2><span id="transport" class="pill">WebSocket 連線中</span></div>
           <ol id="events" class="event-list"></ol>
         </section>
       </aside>
+    </div>
+    <section id="simulation" class="panel simulation" aria-labelledby="simulation-title" hidden>
+      <div class="panel-heading"><h2 id="simulation-title">自動模擬</h2><span class="pill" id="simulation-status"></span></div>
+      <form id="simulation-login" class="simulation-form" hidden>
+        <label>院內帳號<input name="username" autocomplete="username" required></label>
+        <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
+        <button>登入啟用控制</button>
+      </form>
+      <form id="simulation-controls" class="simulation-form" hidden>
+        <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
+        <label>初始病患<input name="initial" type="number" min="10" max="15" value="12" required></label>
+        <label>到院間隔（秒）<input name="interval" type="number" min="2" max="120" value="8" required></label>
+        <label>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+        <div class="buttons form-actions">
+          <button name="action" value="start">開始</button>
+          <button name="action" value="pause" class="secondary">暫停</button>
+          <button name="action" value="configure" class="secondary">套用間隔／速度</button>
+          <button name="action" value="reset" class="secondary">重設模擬場景</button>
+        </div>
+        <div class="buttons sim-incidents">
+          <button name="event" value="ambulance" class="secondary">救護車抵達</button>
+          <button name="event" value="surge" class="secondary">同時求助與搶占</button>
+          <button name="event" value="timeout" class="secondary">接單逾時</button>
+          <button name="event" value="beds" class="secondary">床位壓力</button>
+        </div>
+        <p id="simulation-feedback" role="status" class="simulation-feedback" hidden></p>
+      </form>
+    </section>
+    <div class="monitor-grid">
+      <section class="panel monitor" aria-labelledby="resource-title">
+        <div class="panel-heading"><h2 id="resource-title">資源與績效</h2></div>
+        <div id="resources" class="resource-list"></div>
+        <dl id="statistics" class="statistics"></dl>
+      </section>
+      <section class="panel monitor" aria-labelledby="timeline-title">
+        <div class="panel-heading"><h2 id="timeline-title">任務時間軸</h2></div>
+        <div class="timeline-legend" aria-label="時間軸圖例"><span>排隊／待接單</span><span>前往</span><span>處理</span></div>
+        <div id="timeline" class="timeline"></div>
+      </section>
     </div>
   </main>
 </body>

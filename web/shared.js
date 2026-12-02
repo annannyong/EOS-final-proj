@@ -44,7 +44,7 @@ export function notice(message = "", error = false) {
   element.classList.toggle("error", error);
 }
 
-export function stream(view, onUpdate, getRole = () => "") {
+export function stream(view, onUpdate, getRole = () => "", onTransport = () => {}) {
   let socket;
   let reconnect;
   let generation = 0;
@@ -77,18 +77,22 @@ export function stream(view, onUpdate, getRole = () => "") {
 
   async function start() {
     const version = ++generation;
-    latest = undefined;
     clearTimeout(reconnect);
+    onTransport("connecting");
     socket?.close();
     await refresh();
     if (version !== generation) return;
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${scheme}://${location.host}/ws/${view}${query()}`);
+    socket.onopen = () => {
+      if (version === generation) onTransport("online");
+    };
     socket.onmessage = ({ data }) => {
       if (version === generation) consume(JSON.parse(data));
     };
     socket.onclose = () => {
       if (version !== generation) return;
+      onTransport("offline");
       consume({ online: false, ...offlineMetadata() });
       reconnect = setTimeout(start, 1200);
     };

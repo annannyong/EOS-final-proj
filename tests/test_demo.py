@@ -328,5 +328,112 @@ class DemoTest(unittest.TestCase):
                     self.start_core()
 
 
+    def simulation(self, action, **options):
+        return self.staff.send("/api/demo/simulation", {"action": action, **options})
+
+    def wait_for_dashboard(self, test, timeout=16):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            snapshot = self.staff.state()
+            if test(snapshot):
+                return snapshot
+            time.sleep(0.1)
+        self.fail("Dashboard did not reach the expected state")
+
+    def test_simulation_seed_and_reset_preserve_mobile_session(self):
+        phone, real = self.register()
+        real_task = phone.send("/api/patient/help", {})
+        self.browser().send("/api/demo/simulation", {"action": "reset"}, status=401)
+        self.staff.send("/api/demo/simulation", {"action": "reset", "initial": 9}, status=422)
+        self.simulation("reset", seed=31415, initial=13, speed=4)
+
+        def seeded_cases():
+            return [(p["code"], p["level"], p["needs_bed"], p["ambulance"], p["movement"]["at"])
+                    for p in self.staff.state()["patients"] if p["simulated"]]
+
+        first = seeded_cases()
+        self.assertEqual(len(first), 13)
+        self.assertTrue(all(case[0].startswith("S") for case in first))
+        self.simulation("reset", seed=31415, initial=13, speed=4)
+        self.assertEqual(seeded_cases(), first)
+        self.simulation("reset", seed=299, initial=13, speed=4)
+        self.assertNotEqual(seeded_cases(), first)
+        self.assertEqual(phone.state("patient")["patient"]["id"], real["id"])
+        self.assertEqual(phone.state("patient")["task"]["id"], real_task["id"])
+
+    def test_automatic_resuscitation_pause_and_speed(self):
+        started = self.simulation("start", seed=17, initial=10, interval=2, speed=4)
+        self.assertTrue(started["running"])
+        self.assertEqual(started["spawned"], 10)
+        self.simulation("event", event="ambulance")
+        snapshot = self.wait_for_dashboard(
+            lambda state: any(p["destination"] == "ER" for p in state["patients"]))
+        support = next(person for person in snapshot["staff"] if person["id"] == "D04")
+        self.assertEqual(support["status"], "busy")
+        self.assertEqual((support["movement"]["from"], support["movement"]["to"]), ("SUP", "ER"))
+        self.assertTrue(any(event["kind"] == "ambulance" for event in snapshot["events"]))
+        self.simulation("configure", interval=3, speed=3)
+        paused = self.simulation("pause")
+        time.sleep(0.65)
+        self.assertEqual(self.staff.state()["simulation"], paused)
+        self.assertEqual((paused["interval"], paused["speed"]), (3, 3))
+        self.simulation("start")
+        snapshot = self.wait_for_dashboard(
+            lambda state: state["statistics"]["completed"] > 0 and
+            any(patient["status"] == "bed" for patient in state["patients"]))
+        self.assertGreater(snapshot["simulation"]["spawned"], 11)
+        self.assertGreater(snapshot["statistics"]["wait_count"], 0)
+
+    def test_simulated_competition_preserves_phone_and_bell(self):
+        self.simulation("reset", initial=12, speed=4)
+        self.simulation("event", event="surge")
+        snapshot = self.staff.state()
+        self.assertEqual(snapshot["statistics"]["preempted"], 4)
+        self.assertTrue(any(t["status"] == "queued" and t["kind"] == "aid" for t in snapshot["tasks"]))
+        self.assertTrue(all(t["nurse"] != "N05" for t in snapshot["tasks"]))
+        phone, _ = self.register()
+        manual = phone.send("/api/patient/help", {})
+        self.assertEqual((manual["source"], manual["nurse"]), ("mobile", "N05"))
+        self.action(manual, "accept")
+        bell = self.staff.send("/api/demo/bell", {})
+        self.assertEqual((bell["source"], bell["status"]), ("demo_bell", "assigned"))
+        self.action(bell, "accept")
+        simulated = next(t for t in self.staff.state()["tasks"]
+                         if t["source"] == "simulation" and t["status"] == "assigned")
+        staff_phone = self.browser()
+        staff_phone.login()
+        taken = self.action(simulated, "accept", client=staff_phone)
+        self.assertTrue(taken["manual"])
+        self.simulation("start")
+        self.wait_for_dashboard(lambda state: state["simulation"]["clock_ms"] > state["walk_ms"] + 4500)
+        tasks = {t["id"]: t for t in self.staff.state()["tasks"]}
+        for task in (manual, bell, simulated):
+            self.assertEqual(tasks[task["id"]]["status"], "en_route")
+        self.action(simulated, "arrive", client=staff_phone)
+        self.action(simulated, "complete", client=staff_phone)
+
+    def test_simulated_timeout_and_bed_pressure(self):
+        self.simulation("reset", initial=15, interval=3, speed=4)
+        self.simulation("event", event="timeout")
+        original = next(t for t in self.staff.state()["tasks"] if t["source"] == "simulation")
+        self.simulation("event", event="beds")
+        self.simulation("start")
+        snapshot = self.wait_for_dashboard(lambda state: state["statistics"]["reassigned"] > 0)
+        assigned = next(t for t in snapshot["tasks"] if t["id"] == original["id"])
+        self.assertNotEqual((assigned["nurse"], assigned["lease"]), (original["nurse"], original["lease"]))
+        self.assertTrue(any(event["kind"] == "timeout" for event in snapshot["events"]))
+        snapshot = self.wait_for_dashboard(
+            lambda state: all(bed["patient_id"] for bed in state["beds"]) and
+            any(patient["status"] == "wait_bed" for patient in state["patients"]), timeout=35)
+        self.simulation("pause")
+        snapshot = self.staff.state()
+        waiting = {p["id"] for p in snapshot["patients"] if p["status"] == "wait_bed"}
+        active_aid = {t["patient_id"] for t in snapshot["tasks"] if t["kind"] != "escort"}
+        index, freeable = next((i, bed["patient_id"]) for i, bed in enumerate(snapshot["beds"])
+                               if bed["patient_id"] and bed["patient_id"] not in active_aid)
+        self.staff.send(f"/api/staff/bed/{freeable}/release", {"role": "N05"})
+        self.assertIn(self.staff.state()["beds"][index]["patient_id"], waiting)
+
+
 if __name__ == "__main__":
     unittest.main()
