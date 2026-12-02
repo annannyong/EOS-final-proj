@@ -78,12 +78,73 @@ function taskCard(task) {
     </article>`;
 }
 
+const clinicStages = {
+  available: ["可診療", ""],
+  standby: ["待命", ""],
+  heading_to_room: ["等候病患", "已叫號・前往診間"],
+  at_room: ["等候開始診療", "已叫號・已抵達"],
+  consulting: ["診療中", "診療中"],
+  wait_bed: ["等候轉運", "等待病床"],
+  bed_reserved: ["等候轉運", "等待病床・已預留"],
+  heading_to_er: ["前往支援", ""],
+  returning_to_support: ["返回待命區", ""],
+};
+const clinicHolds = { aid: "緊急評估・暫緩叫號", demo: "展示流程・暫緩叫號" };
+
+function formatDuration(seconds) {
+  if (seconds === null) return "—";
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const remainder = String(seconds % 60).padStart(2, "0");
+  return `${minutes}:${remainder}`;
+}
+
+function clinicMarkup(schedule) {
+  const connection = $("#clinic-connection");
+  if (!schedule) {
+    connection.textContent = "核心尚未提供診間排程";
+    connection.classList.add("warn");
+    $("#clinic-rooms").replaceChildren();
+    $("#clinic-queue").innerHTML = '<tr><td colspan="5" class="clinic-empty">等待診間排程資料</td></tr>';
+    return;
+  }
+  const { rooms, queue } = schedule;
+  connection.textContent = `共用候診 ${queue.length} 人`;
+  connection.classList.remove("warn");
+  $("#clinic-rooms").innerHTML = rooms.map(room => {
+    const [doctor] = clinicStages[room.doctor_stage];
+    const [, stage] = clinicStages[room.stage];
+    const tone = room.stage === "consulting" ? "" : room.patient ? "warn" : "";
+    return `<article class="clinic-room" data-clinic-room="${room.location}">
+      <header class="clinic-room-heading">
+        <h3><strong>${room.location}</strong> ${locationName(room.location)}</h3>
+        <div class="clinic-doctor"><span>${room.doctor}</span> ${pill(doctor, tone)}</div>
+      </header>
+      <div class="clinic-patient">
+        <div><small>${room.patient ? "正式分配" : "目前病患"}</small><strong>${room.patient ? escapeHtml(room.patient) : "—"}</strong></div>
+        ${stage && stage !== doctor ? `<span class="clinic-stage">${stage}</span>` : ""}
+      </div>
+      <dl class="clinic-room-details">
+        <div><dt>診療時間</dt><dd>${formatDuration(room.consultation_seconds)}</dd></div>
+        <div><dt>預計候診</dt><dd>${room.waiting_count} 人</dd></div>
+        <div><dt>預計下一位</dt><dd>${escapeHtml(room.next_patient || "—")}</dd></div>
+      </dl>
+    </article>`;
+  }).join("");
+  $("#clinic-queue").innerHTML = queue.map(entry => `<tr data-clinic-patient="${escapeHtml(entry.patient)}">
+      <td>${entry.rank}</td><th scope="row">${escapeHtml(entry.patient)}</th>
+      <td class="${entry.level <= 2 ? "clinic-priority" : ""}">第 ${entry.level} 級</td>
+      <td>${formatDuration(entry.wait_seconds)}</td>
+      <td>${entry.hold ? `<span class="muted">${escapeHtml(clinicHolds[entry.hold])}</span>` :
+        entry.projected_room ? pill(entry.projected_room, "warn") : "—"}</td>
+    </tr>`).join("") || '<tr><td colspan="5" class="clinic-empty">目前沒有候診病患</td></tr>';
+}
+
 function scheduleMarkup(state) {
   const tasks = [...state.tasks].sort((a, b) => a.priority - b.priority || a.id - b.id);
   const ready = tasks.filter(task => task.status === "queued");
   const assigned = tasks.filter(task => task.status !== "queued");
   const beds = state.patients.filter(p => p.status === "wait_bed").sort((a, b) => a.bed_order - b.bed_order);
-  const rooms = state.patients.filter(p => p.status === "waiting").sort((a, b) => a.level - b.level || a.id - b.id);
+  const roomQueue = state.clinic_schedule?.queue ?? [];
   function group(id, name, items, empty) {
     return `<section id="${id}" class="task-group"><h3>${name}<span>${items.length}</span></h3>
       ${items.join("") || `<p class="muted">${empty}</p>`}</section>`;
@@ -95,7 +156,8 @@ function scheduleMarkup(state) {
       ...ready.filter(t => t.waiting_for_trolley).map(t =>
         `<p class="resource-wait">${t.patient} <span>等待推床 · ${t.destination}</span></p>`),
       ...beds.map(p => `<p class="resource-wait">${escapeHtml(p.code)} <span>等待觀察病床</span></p>`),
-      ...rooms.map(p => `<p class="resource-wait">${escapeHtml(p.code)} <span>${p.ambulance ? "等待急救室" : "等待診間"}</span></p>`),
+      ...roomQueue.map(p => `<p class="resource-wait">${escapeHtml(p.patient)} <span>${escapeHtml(
+        p.hold ? clinicHolds[p.hold] : p.projected_room ? `預計 ${p.projected_room}` : "等待診間")}</span></p>`),
     ], "目前沒有等待診間或病床的案件");
 
   $("#events").innerHTML = state.events.map(event => {
@@ -191,6 +253,9 @@ function render(state) {
   updateSimulation(state);
   if (!state.online) {
     $("#metrics").setAttribute("aria-label", "上次同步的急診概況");
+    const clinic = $("#clinic-connection");
+    clinic.textContent = "離線・等待重新同步";
+    clinic.classList.add("warn");
     floor.update(state);
     return;
   }
@@ -200,6 +265,7 @@ function render(state) {
   const urgent = state.tasks.filter(task => urgentKind(task.kind));
   roomMarkup(state, byId, location => urgent.filter(task => task.location === location));
   monitoring(state);
+  clinicMarkup(state.clinic_schedule);
   scheduleMarkup(state);
   renderTimeline(state);
 }

@@ -445,6 +445,113 @@ class DemoTest(unittest.TestCase):
         self.visit(full[1], "finish", doctor="D01")
         self.assertEqual(self.staff.state("staff", "D01")["room"]["patient_id"], first["id"])
 
+    def test_clinic_forecast_updates_over_websocket_without_pinning_patients(self):
+        current = {}
+        for doctor in ("D02", "D01", "D03"):
+            _, case = self.register()
+            self.triage(case)
+            self.visit(case, "start", doctor=doctor)
+            current[doctor] = case
+        _, early = self.register()
+        _, priority = self.register()
+        phone, raised = self.register()
+        self.triage(raised, 4)
+        self.triage(priority, 3)
+        self.triage(early, 4)
+
+        def queue_of(state):
+            return state.get("clinic_schedule", {}).get("queue", [])
+
+        def rows(snapshot):
+            return [(row["rank"], row["patient"], row["level"], row["projected_room"])
+                    for row in queue_of(snapshot)]
+
+        def room(snapshot, location):
+            return next(item for item in snapshot["clinic_schedule"]["rooms"] if item["location"] == location)
+
+        with self.browser().ws("dashboard") as monitor:
+            snapshot = await_feed(monitor, lambda s: len(queue_of(s)) == 3)
+            self.assertEqual(rows(snapshot), [(1, priority["code"], 3, "R2"), (2, early["code"], 4, "R1"),
+                                               (3, raised["code"], 4, "R3")])
+            self.assertEqual((room(snapshot, "R2")["patient"], room(snapshot, "R2")["next_patient"],
+                              room(snapshot, "R2")["waiting_count"]), (current["D02"]["code"], priority["code"], 1))
+            self.assertEqual(room(snapshot, "ER")["stage"], "standby")
+            self.assertIsNone(self.case_state(raised)["destination"])
+            timed = await_feed(monitor, lambda s: room(s, "R2")["consultation_seconds"] >= 1)
+            self.assertEqual(room(timed, "R2")["stage"], "consulting")
+            self.assertGreaterEqual(queue_of(timed)[0]["wait_seconds"], 1)
+
+            aid = phone.send("/api/patient/help", {})
+            held = await_feed(monitor, lambda s: any(row["hold"] == "aid" for row in queue_of(s)))
+            self.assertIsNone(next(row for row in queue_of(held) if row["patient_id"] == raised["id"])["projected_room"])
+            self.action(aid, "accept")
+            self.action(aid, "arrive")
+            self.action(aid, "complete", level=1)
+            promoted = await_feed(monitor, lambda s: bool(queue_of(s)) and queue_of(s)[0]["level"] == 1)
+            self.assertEqual(rows(promoted), [(1, raised["code"], 1, "R2"), (2, priority["code"], 3, "R1"),
+                                              (3, early["code"], 4, "R3")])
+
+            self.visit(current["D01"], "finish", doctor="D01")
+            updated = await_feed(monitor, lambda s: len(queue_of(s)) == 2)
+            self.assertEqual(room(updated, "R1")["patient"], raised["code"])
+            self.assertIn(room(updated, "R1")["stage"], {"heading_to_room", "at_room"})
+            self.assertIsNone(room(updated, "R1")["consultation_seconds"])
+            self.assertEqual(self.case_state(raised)["destination"], "R1")
+            self.assertEqual(rows(updated), [(1, priority["code"], 3, "R2"), (2, early["code"], 4, "R1")])
+
+            self.visit(current["D02"], "finish", "bed", doctor="D02")
+            transfer = await_feed(monitor, lambda s: room(s, "R2")["stage"] == "bed_reserved")
+            duration = room(transfer, "R2")["consultation_seconds"]
+            self.assertEqual(room(transfer, "R2")["patient"], current["D02"]["code"])
+            self.assertEqual(rows(transfer)[0][3], "R1")
+            time.sleep(1.05)
+            self.assertEqual(room(self.staff.state(), "R2")["consultation_seconds"], duration)
+            task = self.assigned_transport(current["D02"])
+            self.action(task, "accept")
+            self.action(task, "pickup")
+            moved = await_feed(monitor, lambda s: len(queue_of(s)) == 1)
+            self.assertEqual(room(moved, "R2")["patient"], priority["code"])
+
+    def test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility(self):
+        for doctor in ("D02", "D01", "D03"):
+            _, case = self.register()
+            self.triage(case)
+            self.visit(case, "start", doctor=doctor)
+        _, waiting_phone = self.register()
+        self.triage(waiting_phone, 3)
+        self.simulation("start", initial=12, interval=120, speed=2)
+
+        def mixed(state):
+            queue = state["clinic_schedule"]["queue"]
+            return (any(row["patient_id"] == waiting_phone["id"] for row in queue) and
+                    any(row["patient"].startswith("S") and row["projected_room"] in {"R1", "R2", "R3"} for row in queue)
+                    and any(row["projected_room"] == "ER" for row in queue))
+
+        state = self.wait_for_dashboard(mixed)
+        self.simulation("pause")
+        state = self.staff.state()
+        self.assertTrue(mixed(state))
+        schedule = state["clinic_schedule"]
+        queue = schedule["queue"]
+        people = {p["id"]: p for p in state["patients"]}
+        self.assertEqual([(row["level"], row["patient_id"]) for row in queue],
+                         sorted((row["level"], row["patient_id"]) for row in queue))
+        for row in queue:
+            if row["projected_room"]:
+                self.assertEqual(row["projected_room"] == "ER", people[row["patient_id"]]["ambulance"])
+        for room in schedule["rooms"]:
+            rows = [row for row in queue if row["projected_room"] == room["location"]]
+            self.assertEqual(room["waiting_count"], len(rows))
+            self.assertEqual(room["next_patient"], rows[0]["patient"] if rows else None)
+
+        er = next(room for room in schedule["rooms"] if room["location"] == "ER")
+        occupant = next(p for p in state["patients"] if p["code"] == er["patient"])
+        if occupant["status"] == "called":
+            self.visit(occupant, "start", doctor="D04")
+        self.visit(occupant, "finish", doctor="D04")
+        new_er = next(room for room in self.staff.state()["clinic_schedule"]["rooms"] if room["location"] == "ER")
+        self.assertEqual(new_er["patient"], er["next_patient"])
+
     def test_link_loss_refuses_to_confirm_and_resynchronizes(self):
         patient, _ = self.register()
         with patient.ws("patient") as monitor:

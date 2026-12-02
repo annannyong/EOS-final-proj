@@ -12,7 +12,7 @@
 <body data-view="dashboard">
   <header class="top">
     <a class="brand" href="/dashboard"><span class="mark" aria-hidden="true">+</span><span>ER Command <small>急診掛號與即時調度</small></span></a>
-    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a id="simulation-link" href="#simulation" hidden>模擬控制 ↓</a></nav>
+    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a href="#clinic-schedule">診間排程 ↓</a><a id="simulation-link" href="#simulation" hidden>模擬控制 ↓</a></nav>
     <span id="connection" class="connection" role="status">連線中…</span>
   </header>
   <main class="dashboard">
@@ -63,6 +63,26 @@
         </section>
       </aside>
     </div>
+    <section id="clinic-schedule" class="panel clinic-schedule" aria-labelledby="clinic-title">
+      <div class="panel-heading">
+        <h2 id="clinic-title">即時診間排程</h2>
+        <span id="clinic-connection" class="pill">等待同步</span>
+      </div>
+      <div id="clinic-rooms" class="clinic-rooms"></div>
+      <div class="panel-heading clinic-queue-heading">
+        <h3 id="clinic-queue-title">共用候診優先佇列</h3>
+        <p class="muted">預計診間會即時調整，叫號後才正式分配。</p>
+      </div>
+      <div class="clinic-table-scroll" tabindex="0" role="region" aria-labelledby="clinic-queue-title">
+        <table class="clinic-table" aria-labelledby="clinic-queue-title">
+          <thead><tr>
+            <th scope="col">順位</th><th scope="col">病患</th><th scope="col">檢傷等級</th>
+            <th scope="col">等待時間</th><th scope="col">預計診間</th>
+          </tr></thead>
+          <tbody id="clinic-queue"><tr><td colspan="5">等待同步</td></tr></tbody>
+        </table>
+      </div>
+    </section>
     <section id="simulation" class="panel simulation" aria-labelledby="simulation-title" hidden>
       <div class="panel-heading"><h2 id="simulation-title">自動模擬</h2><span class="pill" id="simulation-status"></span></div>
       <form id="simulation-login" class="simulation-form" hidden>

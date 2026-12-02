@@ -207,6 +207,7 @@ def project(state, view, session, role=None):
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
         return {**meta, **{key: state[key] for key in fields}, "history": finished,
+                "clinic_schedule": state.get("clinic_schedule"),
                 "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
     if not meta["authenticated"] or role not in ROLES:
         return meta
@@ -394,13 +395,14 @@ async def websocket_feed(websocket: WebSocket, view: Literal["patient", "staff",
     last_version = object()
     elapsed = 0
     sequence = -1
+    heartbeat = 4 if view == "dashboard" else 8
     try:
         while True:
             async with feed.changed:
                 await feed.changed.wait_for(lambda: sequence != feed.sequence)
                 sequence, state = feed.sequence, feed.state
             version = (state["instance"], state["revision"]) if state else None
-            if version != last_version or elapsed >= 8:
+            if version != last_version or elapsed >= heartbeat:
                 await websocket.send_json(project(state, view, websocket.session, role))
                 last_version, elapsed = version, 0
             elapsed += 1

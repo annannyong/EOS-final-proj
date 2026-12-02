@@ -17,6 +17,7 @@
 #define EVENTS 60
 #define NURSES 5
 #define ROOMS 3
+#define CLINIC_ROOMS (ROOMS + 1)
 #define BEDS 10
 #define TROLLEYS 3
 #define SYMPTOMS 481
@@ -45,13 +46,13 @@ struct patient {
     char owner[OWNER_SIZE];
     char symptoms[SYMPTOMS];
     enum patient_status status;
-    int location, destination, level, preferred_room;
+    int location, destination, level, demo_after_visit;
     bool needs_bed, simulated, ambulance, auto_managed, staff_managed;
     int64_t due;
     struct movement movement;
     struct approach previous[PREVIOUS_MOVEMENTS];
     int previous_count;
-    int64_t registered, started;
+    int64_t registered, started, visit_finished;
     int bed_order;
 };
 
@@ -117,7 +118,7 @@ static const char *const kind_names[] = { "緊急評估", "現場求助", "一�
 static const char *const sources[] = { "mobile", "gpio", "demo_bell", "simulation", "scenario", "staff" };
 static const char *const progresses[] = { "queued", "assigned", "en_route", "arrived", "picked_up", "returning", "done" };
 static const int nurse_order[NURSES] = { 3, 4, 1, 2, 5 };
-static const int room_order[ROOMS] = { 1, 0, 2 };
+static const int call_order[CLINIC_ROOMS] = { RESUS, ROOM_2, ROOM_1, ROOM_3 };
 
 static int64_t monotonic_ms(void)
 {
@@ -182,7 +183,7 @@ static struct patient *new_patient(const char *owner, const char *symptoms, int 
         if (patients[i].id) continue;
         patients[i] = (struct patient){
             .id = ++next_case, .number = next_number++, .registered = now,
-            .started = -1, .location = location, .destination = -1
+            .started = -1, .visit_finished = -1, .location = location, .destination = -1
         };
         snprintf(patients[i].owner, OWNER_SIZE, "%s", owner);
         snprintf(patients[i].symptoms, SYMPTOMS, "%s", symptoms);
@@ -397,10 +398,48 @@ static void check_timeouts(void)
     }
 }
 
-static bool patient_priority(const struct patient *candidate, const struct patient *current)
+struct waiting_entry {
+    struct patient *patient;
+    const char *hold;
+};
+
+struct waiting_queue {
+    struct waiting_entry entries[PATIENTS];
+    int count;
+};
+
+static int compare_waiting(const void *left, const void *right)
 {
-    return !current || candidate->level < current->level ||
-           (candidate->level == current->level && candidate->id < current->id);
+    const struct patient *a = ((const struct waiting_entry *)left)->patient;
+    const struct patient *b = ((const struct waiting_entry *)right)->patient;
+    if (a->level != b->level) return a->level - b->level;
+    return a->id - b->id;
+}
+
+static struct waiting_queue collect_waiting(void)
+{
+    struct waiting_queue queue = {0};
+    for (int i = 0; i < PATIENTS; ++i) {
+        struct patient *p = &patients[i];
+        if (!p->id || p->status != WAITING) continue;
+        const struct patient *demo_visit = patient_by_id(p->demo_after_visit);
+        const char *hold = active_aid(p->id) ? "aid" :
+                           demo_visit && demo_visit->status == CONSULTING ? "demo" : NULL;
+        queue.entries[queue.count++] = (struct waiting_entry){.patient = p, .hold = hold};
+    }
+    qsort(queue.entries, queue.count, sizeof(queue.entries[0]), compare_waiting);
+    return queue;
+}
+
+static bool eligible_for_room(const struct waiting_entry *entry, int room)
+{
+    return !entry->hold && entry->patient->status == WAITING &&
+           entry->patient->ambulance == (room == RESUS);
+}
+
+static int clinic_occupant(int room)
+{
+    return room == RESUS ? resus_patient : rooms[room - ROOM_1];
 }
 
 static void call_patient(struct patient *p, int destination)
@@ -418,38 +457,36 @@ static void call_patient(struct patient *p, int destination)
 
 static void call_next(void)
 {
-    if (!resus_patient) {
-        struct patient *waiting = NULL;
-        for (int i = 0; i < PATIENTS; ++i) {
-            struct patient *p = &patients[i];
-            if (p->id && p->ambulance && p->status == WAITING && !active_aid(p->id) &&
-                patient_priority(p, waiting)) waiting = p;
+    bool has_open_room = false;
+    for (int room = ROOM_1; room <= RESUS; ++room)
+        if (!clinic_occupant(room)) has_open_room = true;
+    if (!has_open_room) return;
+
+    const struct waiting_queue queue = collect_waiting();
+    for (int i = 0; i < CLINIC_ROOMS; ++i) {
+        int room = call_order[i];
+        if (clinic_occupant(room)) continue;
+        struct patient *next = NULL;
+        for (int j = 0; j < queue.count; ++j) {
+            if (eligible_for_room(&queue.entries[j], room)) {
+                next = queue.entries[j].patient;
+                break;
+            }
         }
-        if (waiting) {
-            resus_patient = waiting->id;
-            call_patient(waiting, RESUS);
+        if (!next) continue;
+        call_patient(next, room);
+        if (room == RESUS) {
+            resus_patient = next->id;
             bool stays = support_movement.active && support_movement.from == RESUS &&
                          support_movement.at == (support_movement.simulated ? sim.clock : now);
-            support_movement = waiting->movement;
+            support_movement = next->movement;
             support_movement.from = stays ? RESUS : SUPPORT;
             support_movement.to_door = false;
             record_event("support", "D04 %s｜S%02d", stays ? "留在急救室支援" : "前往急救室支援",
-                         waiting->number);
+                         next->number);
+        } else {
+            rooms[room - ROOM_1] = next->id;
         }
-    }
-    for (int i = 0; i < ROOMS; ++i) {
-        int room = room_order[i];
-        if (rooms[room]) continue;
-        struct patient *next = NULL;
-        for (int j = 0; j < PATIENTS; ++j) {
-            struct patient *p = &patients[j];
-            if (!p->id || p->status != WAITING || p->ambulance ||
-                (p->preferred_room && p->preferred_room != room + 1) || active_aid(p->id)) continue;
-            if (patient_priority(p, next)) next = p;
-        }
-        if (!next) continue;
-        rooms[room] = next->id;
-        call_patient(next, ROOM_1 + room);
     }
 }
 
@@ -532,13 +569,13 @@ static void reset_demo(const char *preset)
         struct patient *waiting = new_patient("@waiting", "展示用候診病患", WAIT_A);
         waiting->status = WAITING;
         waiting->level = 4;
-        waiting->preferred_room = 2;
         next_number = 8;
         struct patient *p = new_patient("@p08", "展示用診療案件", ROOM_2);
         p->status = CONSULTING;
         p->level = 3;
         p->started = now;
         rooms[1] = p->id;
+        waiting->demo_after_visit = p->id;
         record("D02 正在診療 P08");
         return;
     }
@@ -601,6 +638,7 @@ static void release_room(struct patient *p)
 static bool finish_visit(struct patient *p, int doctor, bool bed)
 {
     if (p->status != CONSULTING) return false;
+    p->visit_finished = now;
     if (bed) {
         p->status = WAIT_BED;
         p->needs_bed = true;
@@ -1060,9 +1098,112 @@ static void simulation_json(struct output *out)
            sim.configured ? sim.interval : 8, sim.configured ? sim.speed : 1, sim.clock, sim.spawned);
 }
 
+static int64_t waiting_seconds(const struct patient *p)
+{
+    return ((p->started < 0 ? now : p->started) - p->registered) / 1000;
+}
+
+static const char *clinic_stage(const struct patient *p, int room)
+{
+    if (!p) return room == RESUS ? "standby" : "available";
+    if (p->status == CALLED) {
+        int64_t clock = p->movement.simulated ? sim.clock : now;
+        return clock - p->movement.at < walk_ms ? "heading_to_room" : "at_room";
+    }
+    return statuses[p->status];
+}
+
+static const char *clinic_doctor_stage(const struct patient *p, int room, const char *stage)
+{
+    if (room == RESUS && (!p || p->status == CALLED) && support_movement.active) {
+        int64_t clock = support_movement.simulated ? sim.clock : now;
+        if (clock - support_movement.at < walk_ms) {
+            if (support_movement.to == SUPPORT) return "returning_to_support";
+            if (support_movement.from == SUPPORT) return "heading_to_er";
+        }
+    }
+    return stage;
+}
+
+static void clinic_case_json(struct output *out, const struct patient *p)
+{
+    if (p) append(out, "\"%c%02d\"", case_prefix(p), p->number);
+    else append(out, "null");
+}
+
+static int forecast_room(const struct waiting_entry *entry, const int *turns)
+{
+    int next = -1;
+    for (int i = 0; i < CLINIC_ROOMS; ++i) {
+        int room = call_order[i];
+        if (eligible_for_room(entry, room) &&
+            (next < 0 || turns[room - ROOM_1] < turns[next - ROOM_1])) next = room;
+    }
+    return next;
+}
+
+static void clinic_schedule_json(struct output *out)
+{
+    const struct waiting_queue queue = collect_waiting();
+    int projected_rooms[PATIENTS];
+    int turns[CLINIC_ROOMS] = {0};
+    int waiting[CLINIC_ROOMS] = {0};
+    const struct patient *occupants[CLINIC_ROOMS];
+    const struct patient *up_next[CLINIC_ROOMS] = {0};
+    for (int i = 0; i < CLINIC_ROOMS; ++i) {
+        const struct patient *p = patient_by_id(clinic_occupant(ROOM_1 + i));
+        occupants[i] = p;
+        // Each occupied room consumes a turn. Rooms awaiting bed transfer consume one extra.
+        if (p) turns[i] = (p->status == WAIT_BED || p->status == BED_RESERVED) ? 2 : 1;
+    }
+    for (int i = 0; i < queue.count; ++i) {
+        int room = forecast_room(&queue.entries[i], turns);
+        projected_rooms[i] = room;
+        if (room < 0) continue;
+        int index = room - ROOM_1;
+        if (!up_next[index]) up_next[index] = queue.entries[i].patient;
+        ++waiting[index];
+        ++turns[index];
+    }
+
+    append(out, "{\"rooms\":[");
+    for (int i = 0; i < CLINIC_ROOMS; ++i) {
+        int room = ROOM_1 + i;
+        const struct patient *p = occupants[i];
+        const char *stage = clinic_stage(p, room);
+        append(out, "%s{\"location\":\"%s\",\"doctor\":\"D%02d\",\"stage\":\"%s\","
+               "\"doctor_stage\":\"%s\",\"patient\":", i ? "," : "", locations[room], i + 1, stage,
+               clinic_doctor_stage(p, room, stage));
+        clinic_case_json(out, p);
+        append(out, ",\"consultation_seconds\":");
+        if (p && p->started >= 0) {
+            int64_t end = p->visit_finished >= 0 ? p->visit_finished : now;
+            append(out, "%" PRId64, (end - p->started) / 1000);
+        } else append(out, "null");
+        append(out, ",\"waiting_count\":%d,\"next_patient\":", waiting[i]);
+        clinic_case_json(out, up_next[i]);
+        append(out, "}");
+    }
+
+    append(out, "],\"queue\":[");
+    for (int i = 0; i < queue.count; ++i) {
+        const struct waiting_entry *entry = &queue.entries[i];
+        const struct patient *p = entry->patient;
+        append(out, "%s{\"rank\":%d,\"patient_id\":%d,\"patient\":", i ? "," : "", i + 1, p->id);
+        clinic_case_json(out, p);
+        append(out, ",\"level\":%d,\"wait_seconds\":%" PRId64 ",\"hold\":", p->level, waiting_seconds(p));
+        if (entry->hold) json_string(out, entry->hold);
+        else append(out, "null");
+        append(out, ",\"projected_room\":");
+        if (projected_rooms[i] >= 0) json_string(out, locations[projected_rooms[i]]);
+        else append(out, "null");
+        append(out, "}");
+    }
+    append(out, "]}");
+}
+
 static void patient_json(struct output *out, const struct patient *p)
 {
-    int64_t wait = ((p->started < 0 ? now : p->started) - p->registered) / 1000;
     append(out, "{\"id\":%d,\"code\":\"%c%02d\",\"status\":\"%s\",\"location\":\"%s\","
            "\"simulated\":%s,\"auto_managed\":%s,\"ambulance\":%s,\"destination\":", p->id, case_prefix(p), p->number,
            statuses[p->status], locations[p->location], p->simulated ? "true" : "false",
@@ -1071,7 +1212,7 @@ static void patient_json(struct output *out, const struct patient *p)
     else json_string(out, locations[p->destination]);
     append(out, ",\"level\":%d,\"needs_bed\":%s,\"wait_seconds\":%" PRId64
            ",\"bed_order\":%d,\"waiting_clock\":%s,\"owner\":",
-           p->level, p->needs_bed ? "true" : "false", wait, p->bed_order,
+           p->level, p->needs_bed ? "true" : "false", waiting_seconds(p), p->bed_order,
            p->started < 0 && p->status != DISCHARGED ? "true" : "false");
     json_string(out, p->owner);
     append(out, ",\"symptoms\":");
@@ -1146,6 +1287,8 @@ static void snapshot(struct output *out)
     simulation_json(out);
     append(out, ",\"attendance\":{\"phone_registered\":%d,\"system_generated\":%d}",
            phone_registrations, sim.spawned);
+    append(out, ",\"clinic_schedule\":");
+    clinic_schedule_json(out);
     append(out, ",\"statistics\":{\"completed\":%d,\"preempted\":%d,\"reassigned\":%d,"
            "\"wait_count\":%d,\"response_count\":%d,\"wait_ms\":%" PRId64
            ",\"response_ms\":%" PRId64 "},\"patients\":[",
