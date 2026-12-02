@@ -43,7 +43,10 @@ def main():
                 phone = playwright.request.new_context()
                 phone.get(BASE + "/api/state/patient")
                 patient = post(phone, "/api/patient/register", symptoms="診間排程驗收", location="A")
-                task = post(client, f'/api/staff/triage/{patient["id"]}/start', role="N01", instance=instance)
+                state = client.get(BASE + "/api/state/dashboard").json()
+                nurse = next(member["id"] for member in state["staff"]
+                             if member["kind"] == "nurse" and member["status"] == "available")
+                task = post(client, f'/api/staff/triage/{patient["id"]}/start', role=nurse, instance=instance)
                 action(task, "complete", level=level)
                 return phone, patient
 
@@ -105,7 +108,7 @@ def main():
             old_row = queue.locator(f'[data-clinic-patient="{old["code"]}"]')
             expect(old_row).to_contain_text("↑ 1 級", timeout=5000)
             expect(old_row).to_contain_text("00:04", timeout=2500)
-            fresh_phone, fresh = new_patient(4)
+            fresh_phone, fresh = new_patient(3)
             fresh_phone.dispose()
             expect(ranked).to_have_text([fresh["code"], old["code"]])
             expect(old_row).to_contain_text("↑ 2 級", timeout=5500)

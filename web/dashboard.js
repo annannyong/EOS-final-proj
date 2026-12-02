@@ -1,5 +1,6 @@
 import {
-  $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream, surgeryUrgency, taskStatus,
+  $, $$, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
+  surgeryUrgency, taskStatus,
   transportPhase, urgentKind,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
@@ -9,6 +10,10 @@ const login = $("#simulation-login");
 const controls = $("#simulation-controls");
 const resourcesForm = $("#resource-controls");
 const emergencyForm = $("#emergency-controls");
+const careSettings = $("#care-settings");
+const careScenario = $("#care-scenario");
+let careSettingsKey;
+let careChoicesKey;
 let capacityKey;
 let emergencyChoices;
 const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "系統", scenario: "情境",
@@ -69,7 +74,7 @@ function roomMarkup(state, byId, alertsAt) {
     `<span data-parking-slot="${cart.id}" class="${cart.status}">${cart.id}</span>`).join("");
   $("#beds").innerHTML = state.beds.map(({ location, patient_id, status }) => {
     const patient = byId.get(patient_id);
-    const alert = alertsAt(location).length > 0;
+    const alert = alertsAt(location).length > 0 || patient?.condition_status === "critical";
     return `<div data-bed="${location}" data-status="${status}" class="bed ${status} ${alert ? "emergency" : ""}">
       <strong>${location}</strong><small>${patient ? `${status === "occupied" ? "已入住" : "已預留"} · ${patientCode(patient)}` : status === "disabled" ? "停用" : "可用"}${alert ? "・求助" : ""}</small></div>`;
   }).join("");
@@ -112,6 +117,7 @@ const clinicStages = {
   or_arrived: ["等候護理支援", "已抵達"], surgery: ["手術中", "手術中"],
   wait_or: ["等候轉運", "等候手術"], wait_recovery: ["等候轉運", "等待術後留觀"],
   room_reserved: ["已預留", "診間已預留"], moving_room: ["等候交接", "轉送診間"],
+  call_paused: ["暫停叫號", "複診任務進行中"],
 };
 const clinicHolds = {
   aid: "緊急評估・暫緩叫號", demo: "展示流程・暫緩叫號", transfer: "等待原轉送安全結束",
@@ -261,11 +267,41 @@ function renderOperations(state) {
     '<p class="muted">目前沒有暫停的任務。</p>';
 }
 
+function renderObservation(state) {
+  const patients = new Map(state.patients.map(p => [p.id, p]));
+  const compactTime = ms => formatDuration(Math.max(0, Math.floor(ms / 1000)));
+  const waiting = state.patients.filter(p => p.follow_up);
+  const rounds = state.tasks.filter(task => task.kind === "round");
+  $("#observation-summary").textContent = `巡房 ${rounds.length}・等待或進行複診 ${waiting.length}`;
+  $("#observation-beds").innerHTML = state.beds.map(bed => {
+    const p = patients.get(bed.patient_id);
+    if (bed.status !== "occupied" || !p)
+      return `<tr><th scope="row">${bed.location}</th><td colspan="6">${({ available: "可用", reserved: "已預留", disabled: "停用" })[bed.status]}</td></tr>`;
+    const stay = p.observation;
+    return `<tr data-observation-bed="${bed.location}"><th scope="row">${bed.location}</th>
+      <td>${p.code}<small>第 ${p.level} 級</small></td>
+      <td>${stay.postoperative ? "術後留觀" : "一般留觀"}<small>${conditionStatus[p.condition_status]}</small></td>
+      <td>${p.primary_doctor_id || "—"}<small>護理 ${p.assigned_nurse_id || "—"}</small></td>
+      <td>${compactTime(stay.elapsed_ms)}</td><td>${stay.overdue ? pill("逾時", "alert") : `下次 ${compactTime(stay.next_round_in_ms)}`}
+        <small>${stay.last_round_at_ms ? `上次 ${compactTime(stay.last_round_ago_ms)} 前・評估 ${compactTime(stay.last_round_duration_ms)}` : "尚未巡房"}</small></td>
+      <td>${p.emergency_state || p.condition_status === "critical" ? pill("緊急事件", "alert") :
+        p.follow_up ? doctorDuty[p.follow_up.stage] || "等待複診" : stay.round_status ? taskStatus[stay.round_status] : "—"}</td></tr>`;
+  }).join("");
+  $("#observation-staff").innerHTML = [
+    `<article class="operation-card"><h3>巡房派工</h3><p>${rounds.map(task => `${task.nurse || "待派工"} → ${task.location}`).join("・") || "目前沒有巡房任務"}</p></article>`,
+    `<article class="operation-card"><h3>複診任務</h3><p>${waiting.map(p => `${p.code}・${p.follow_up.doctor || "等待醫師"}`).join("・") || "目前沒有複診任務"}</p></article>`,
+    `<article class="operation-card"><h3>醫師工作與位置</h3><p>${state.staff.filter(staff => staff.kind !== "nurse").map(staff =>
+      `${staff.id}・${staff.status === "disabled" ? "停用" : doctorDuty[staff.duty] || patientStatus[staff.duty] || "待命"}・${locationName(staff.location)}
+      ${staff.suspended_patient_id ? "（原診療暫停）" : ""}`).join("<br>")}</p></article>`,
+  ].join("");
+}
+
 const usageLabels = ["護理師", "醫師", "急救床", "手術室", "留觀病床", "移動推床"];
 
 function performanceRows(state) {
   const stats = state.statistics;
   const perf = state.performance;
+  const care = state.care_statistics;
   const seconds = ms => `${(ms / 1000).toFixed(1)} 秒`;
   const average = (sum, count) => count ? seconds(sum / count) : "—";
   return [
@@ -275,6 +311,15 @@ function performanceRows(state) {
     ...perf.levels.map((level, i) => [`第 ${i + 1} 級平均候診`, average(level.wait_ms, level.count)]),
     ["緊急求助平均回應", average(stats.response_ms, stats.response_count)], ["最大回應時間", seconds(perf.max_response_ms)],
     ["急救床預留至接人", average(perf.transfer_wait_ms, perf.transfer_count)],
+    ["巡房完成", care.rounds], ["巡房逾時", care.overdue],
+    ["平均巡房延遲", average(care.round_delay_ms, care.round_starts)],
+    ["醫師複診完成", care.reviews], ["平均複診反應", average(care.review_response_ms, care.review_arrivals)],
+    ["醫師任務暫停", care.interruptions], ["醫師任務恢復", care.resumes],
+    ["暫停叫號累計", seconds(care.paused_room_ms)], ["留觀再急救", care.repeat_er],
+    ["一般留觀平均時間", average(care.observation_ms, care.observation_count)],
+    ["術後留觀平均時間", average(care.postoperative_ms, care.postoperative_count)],
+    ["急救資源平均等待", average(care.er_wait_ms, care.er_wait_count)],
+    ["手術資源平均等待", average(care.or_wait_ms, care.or_wait_count)],
     ["搶占次數", stats.preempted], ["暫停任務數", state.tasks.filter(task => task.status === "suspended").length],
     ["恢復任務數", perf.resumed], ["逾時改派次數", stats.reassigned],
     ["真實經過時間", seconds(perf.elapsed_ms)], ["模擬經過時間", seconds(state.simulation.clock_ms)],
@@ -334,6 +379,24 @@ function updateSimulation(state) {
   login.hidden = state.authenticated;
   controls.hidden = !state.authenticated;
   resourcesForm.hidden = emergencyForm.hidden = !state.authenticated;
+  $("#care-tools").hidden = !state.authenticated;
+  if (state.care_settings) {
+    const key = JSON.stringify(state.care_settings);
+    if (key !== careSettingsKey) {
+      careSettingsKey = key;
+      for (const [name, value] of Object.entries(state.care_settings)) careSettings.elements[name].value = value;
+    }
+    const candidates = state.patients.filter(p => ["bed", "recovery"].includes(p.status));
+    const candidateKey = candidates.map(p => p.id).join(",");
+    if (candidateKey !== careChoicesKey) {
+      careChoicesKey = candidateKey;
+      const select = careScenario.elements.patient;
+      const selected = select.value;
+      select.innerHTML = '<option value="0">請選擇病患</option>' + candidates.map(p =>
+        `<option value="${p.id}">${p.code}｜${p.location}</option>`).join("");
+      if (candidates.some(p => String(p.id) === selected)) select.value = selected;
+    }
+  }
   if (state.capacity) {
     const key = JSON.stringify(state.capacity);
     if (key !== capacityKey) {
@@ -392,6 +455,7 @@ function render(state) {
   roomMarkup(state, byId, location => urgent.filter(task => task.location === location));
   monitoring(state);
   renderOperations(state);
+  renderObservation(state);
   clinicMarkup(state.clinic_schedule);
   scheduleMarkup(state);
   renderTimeline(state);
@@ -443,6 +507,18 @@ resourcesForm.addEventListener("submit", async event => {
     await request("/api/demo/resources", values);
     await feed.refresh();
     notice("資源已更新。");
+  } catch (error) { notice(error.message, true); }
+});
+
+for (const [form, endpoint, success] of [
+  [careSettings, "/api/demo/care/settings", "留觀參數已套用。"],
+  [careScenario, "/api/demo/care/scenario", "留觀情境已觸發。"],
+]) form.addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await request(endpoint, Object.fromEntries(new FormData(form)));
+    await feed.refresh();
+    notice(success);
   } catch (error) { notice(error.message, true); }
 });
 

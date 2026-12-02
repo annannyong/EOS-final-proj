@@ -1,5 +1,5 @@
 import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream,
-  surgeryUrgency, taskStatus, transportPhase, urgentKind } from "./shared.js";
+  conditionStatus, doctorDuty, careEvent, surgeryUrgency, taskStatus, transportPhase, urgentKind } from "./shared.js";
 
 const identity = $("#identity");
 const content = $("#content");
@@ -25,7 +25,9 @@ function taskCard(task, state) {
   const form = (action, inner) =>
     `<form class="stack" data-action="task" data-id="${task.id}" data-lease="${task.lease}" data-instance="${state.instance}" data-step="${action}">${inner}</form>`;
   let next;
-  if (["parking_cart", "resuming"].includes(task.status)) {
+  if (task.handoff && task.status === "arrived") {
+    next = '<p class="muted">現場急救支援中。請留在病患旁，直到轉送護理師抵達並完成照護交接。</p>';
+  } else if (["parking_cart", "resuming"].includes(task.status)) {
     next = `<p class="muted">${taskStatus[task.status]}</p>`;
   } else if (task.kind === "triage") {
     next = form("complete", `${levelField(false, patient?.level)}${bedField(patient?.needs_bed)}${rescueField}<button>完成檢傷</button>`);
@@ -39,23 +41,30 @@ function taskCard(task, state) {
   } else if (task.kind === "support" && task.status === "arrived") {
     next = task.waiting_support ? form("complete", "<button>完成現場支援</button>") :
       '<p class="muted">已就緒，由醫師開始及完成處置。</p>';
-  } else if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
+  } else if (task.kind === "round" && task.status === "assigned") next = form("accept", "<button>接單並前往巡房</button>");
+  else if (task.kind === "round" && task.status === "en_route") next = form("arrive", "<button>抵達病床並開始巡房</button>");
+  else if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
   else if (task.status === "en_route") next = form("arrive", "<button>已抵達</button>");
   else if (task.kind === "site" && !task.patient) {
     next = form("link", state.nearby.length ?
       `<label>現場病患<select name="patient" required><option value="">請選擇病患</option>
         ${state.nearby.map(p => `<option value="${p.id}">${p.code}｜${patientStatus[p.status]}</option>`).join("")}
       </select></label><button>確認病患</button>` : '<p class="muted">現場目前沒有可關聯的掛號案件。</p>');
+  } else if (patient?.observation?.active && ["round", "nursing_help", "aid", "site"].includes(task.kind)) {
+    next = form("complete", `<label>病況評估<select name="assessment">
+      ${Object.entries(conditionStatus).map(([key, label]) => `<option value="${key}">${label}</option>`).join("")}
+      </select></label><button>${task.kind === "round" ? "完成巡房" : "完成評估"}</button>`);
   } else {
     next = form("complete", task.kind === "escort" ? "<button>完成帶位</button>" :
       `${levelField(true)}${bedField(patient?.needs_bed)}${rescueField}<button>完成評估</button>`);
   }
   return `<section class="panel stack ${urgentKind(task.kind) ? "aid" : ""}">
-    <div class="case-heading"><h2>${heading}</h2>${pill(task.kind === "triage" ? "檢傷中" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
+    <div class="case-heading"><h2>${heading}</h2>${pill(task.handoff && task.status === "arrived" ? "等待急救交接" :
+      task.kind === "triage" ? "檢傷中" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
     ${task.kind === "transport" ? `<dl class="case-details"><div><dt>接人地點</dt><dd>${locationName(task.location)}</dd></div>
       <div><dt>轉送目的地</dt><dd>${task.destination}</dd></div><div><dt>移動式推床</dt><dd>${task.trolley}</dd></div></dl>` : ""}
     ${task.auto_managed ? pill("自動執行") : task.manual ? pill("人工接管") : ""}
-    ${task.auto_managed && !["parking_cart", "resuming"].includes(task.status) ? form("takeover", '<button class="secondary">接管此任務</button>') : ""}
+    ${task.auto_managed && !task.handoff && !["parking_cart", "resuming"].includes(task.status) ? form("takeover", '<button class="secondary">接管此任務</button>') : ""}
     ${patient ? `<p class="muted">症狀：${escapeHtml(patient.symptoms)}</p>` : ""}
     ${task.timed_out ? '<p class="muted">接單已逾時，可能改派。</p>' : ""}
     ${task.ack_seconds !== null ? `<p class="muted">通報至接單 ${task.ack_seconds} 秒${task.travel_seconds !== null ?
@@ -74,6 +83,9 @@ function triagePanel(state) {
 
 function roomPanel(state) {
   if (!state.room) return "";
+  if (state.doctor && Object.hasOwn(doctorDuty, state.doctor.duty) && state.doctor.duty !== "idle")
+    return `<section class="panel"><h2>${locationName(state.room.location)}</h2>
+      <p>${doctorDuty[state.doctor.duty]}｜暫停叫號</p></section>`;
   const patient = state.cases.find(p => p.id === state.room.patient_id);
   if (!patient) return `<section class="panel"><h2>${locationName(state.room.location)}</h2>
     <p class="muted">${state.room.location.startsWith("ER") ? "等待急救支援指派。" :
@@ -101,6 +113,40 @@ function roomPanel(state) {
     </form>` : ""}
     ${procedure && canStart && !state.room.support_ready ? '<p class="muted">等候護理支援抵達後開始。</p>' : ""}
   </section>`;
+}
+
+function reviewPanel(state) {
+  const job = state.doctor?.review;
+  if (!job) return "";
+  const form = (step, contents) => `<form class="stack" data-action="review" data-step="${step}" data-id="${job.patient_id}"
+    data-lease="${job.lease}" data-review-id="${job.id}" data-instance="${state.instance}">${contents}</form>`;
+  const patient = state.cases.find(p => p.id === job.patient_id);
+  const options = `<label>複診後安排<select name="outcome"><option value="continue">繼續留觀</option>
+    <option value="adjust">延長留觀</option><option value="rescue">啟動急救</option>
+    ${patient?.primary_doctor_id === state.role ? '<option value="discharge">確認出院</option>' : ""}</select></label>`;
+  const actions = {
+    follow_up_pending: () => form("accept", "<button>接受複診</button>"),
+    moving_to_bed: () => form("arrive", `<button ${job.ready ? "" : "disabled"}>抵達病床</button>`),
+    follow_up_arrived: () => form("start", "<button>開始複診</button>"),
+    follow_up: () => form("finish", `${options}<button>完成複診</button>`),
+  };
+  return `<section class="panel stack"><h2>複診｜${job.patient}・${locationName(job.location)}</h2>
+    <p>${doctorDuty[job.stage]}</p>${actions[job.stage]?.() || ""}
+    ${job.simulated ? form("takeover", '<button class="secondary">人工接管複診</button>') : ""}</section>`;
+}
+
+function primaryPanel(state) {
+  if (!state.doctor) return "";
+  return `<section class="panel stack"><h2>我的主責病患</h2>${state.primary_cases.map(p =>
+    `<details class="subcard" data-case="care-${p.id}"><summary>${p.code}｜${p.observation.active ?
+      p.observation.postoperative ? "術後留觀" : "一般留觀" : patientStatus[p.status] || "—"}
+      ${p.follow_up ? "・等待複診" : ""}</summary>
+      <p>${locationName(p.location)}｜${conditionStatus[p.condition_status]}</p>
+      ${["bed", "recovery"].includes(p.status) && !p.follow_up && p.condition_status === "stable" &&
+        !p.emergency_state && state.doctor.duty === "idle" ?
+        `<form data-action="bed" data-id="${p.id}"><button class="secondary">確認出院</button></form>` : ""}
+      <ul>${p.care_history.map(entry => `<li>${careEvent[entry.event]}・${entry.actor || "—"}・${locationName(entry.location)}</li>`).join("")}</ul>
+    </details>`).join("") || '<p class="muted">目前沒有主責病患。</p>'}</section>`;
 }
 
 function showSurgeryUrgency(form) {
@@ -134,14 +180,13 @@ function render(state) {
   } else if (!state.online || state.role !== role) {
     markup = '<section class="panel">等待 RPi 同步醫護任務。</section>';
   } else {
-    markup = state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) + roomPanel(state);
+    markup = state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) +
+      reviewPanel(state) + roomPanel(state) + primaryPanel(state);
     if (state.suspended.length)
       markup += `<section class="panel"><h2>任務搶占通知</h2>${state.suspended.map(task =>
         `<p>#${task.id} ${kindName[task.kind]}・${taskStatus[task.status]}（緊急任務 #${task.interrupted_by}）</p>`).join("")}</section>`;
     if (role.startsWith("D") && !state.room)
       markup += '<section class="panel"><h2>支援待命</h2><p class="muted">支援任務指派後會顯示在這裡。</p></section>';
-    if (state.beds.length) markup += `<section class="panel stack"><h2>留床病患</h2>${state.beds.map(p =>
-      `<form class="buttons" data-action="bed" data-id="${p.id}"><button class="secondary">${p.location}｜${p.code}｜釋出床位</button></form>`).join("")}</section>`;
     if (state.demo) markup += `<section class="panel"><details id="demo"><summary>展示控制</summary><div class="stack">
       <p class="muted">載入場景會清除目前的展示資料。</p><div class="buttons">
       <button class="secondary" data-demo="consult">載入 P08 看診與求助</button>
@@ -214,13 +259,18 @@ content.addEventListener("submit", (event) => {
   if (action === "login") run("/api/staff/login", data, true);
   if (action === "task") run(`/api/staff/task/${id}`, {
     role, instance, lease: Number(lease), action: step, patient: Number(data.patient || 0),
-    level: Number(data.level || 0), needs_bed: data.needs_bed === "on", needs_er: data.needs_er === "on"
+    level: Number(data.level || 0), needs_bed: data.needs_bed === "on", needs_er: data.needs_er === "on",
+    assessment: data.assessment || "none"
   });
   if (action === "triage") run(`/api/staff/triage/${id}/start`, { role, instance });
   if (action === "visit") run(`/api/staff/visit/${id}`, {
     role, action: step, outcome: data.outcome || "leave", surgery_urgency: Number(data.surgery_urgency || 2)
   });
   if (action === "bed") run(`/api/staff/bed/${id}/release`, { role });
+  if (action === "review") run(`/api/staff/review/${id}`, {
+    role, instance, lease: Number(lease), review_id: Number(form.dataset.reviewId), action: step,
+    outcome: data.outcome || "continue"
+  });
 });
 content.addEventListener("click", (event) => {
   const scenario = event.target.closest("[data-demo]")?.dataset.demo;

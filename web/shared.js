@@ -18,7 +18,26 @@ export const patientStatus = {
 export const taskStatus = {
   queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", picked_up: "移動中", returning: "歸還推床", parking_cart: "安全停放空推床", suspended: "已暫停", resuming: "恢復中", done: "已完成"
 };
-export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位", triage: "檢傷", transport: "推床", support: "醫療支援" };
+export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位", triage: "檢傷", transport: "推床",
+  support: "醫療支援", round: "留觀巡房", nursing_help: "一般護理求助" };
+export const conditionStatus = { stable: "穩定", mild: "輕微異常", review: "需要醫師複診", critical: "危急" };
+export const doctorDuty = {
+  idle: "待命", follow_up_pending: "待接複診", moving_to_bed: "前往病床", follow_up_arrived: "已抵達病床",
+  follow_up: "複診中", returning: "返回", call_paused: "暫停叫號",
+};
+export const careEvent = {
+  consultation: "一般診療", doctor_handoff: "更換主責醫師", observation_admitted: "留觀入住",
+  postoperative_admitted: "術後留觀入住", round_started: "開始巡房", assessment_stable: "確認病況穩定",
+  assessment_mild: "輕微異常照護", assessment_review: "需醫師評估", assessment_critical: "確認危急",
+  follow_up_requested: "申請複診", follow_up_assigned: "指派主責醫師", follow_up_delegated: "指派代理醫師",
+  follow_up_arrived: "醫師抵達病床", follow_up_started: "開始複診", follow_up_finished: "完成複診",
+  follow_up_cancelled: "取消複診", consultation_suspended: "暫停診療", consultation_resumed: "恢復診療",
+  follow_up_deferred: "優先支援急救或手術，複診重新派工",
+  call_deferred: "延後叫號", rescue_support: "現場急救支援", rescue_handoff: "急救交接",
+  repeat_rescue: "留觀再急救", resuscitation: "急救", surgery: "手術", reassessment: "穩定後重新評估",
+  transport_delivered: "轉送交接", observation_extended: "延長留觀", discharge_review: "確認可出院",
+  discharged: "出院",
+};
 export const urgentKind = kind => kind === "aid" || kind === "site";
 export const transportPhase = {
   fetch_cart: "前往取床", to_patient: "推空床接人", awaiting_pickup: "等待確認接人",

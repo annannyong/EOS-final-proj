@@ -33,8 +33,8 @@ def trolley_demo(browser, dashboard, nurse, doctor):
     actor = dashboard.locator('[data-nurse="N03"]')
     expect(bed).to_have_attribute("data-status", "reserved")
     expect(patient.get_by_text("床位已預留", exact=True)).to_be_visible()
-    expect(patient.locator(".case-details")).to_contain_text("診療室 2")
-    expect(patient.locator(".case-details")).to_contain_text("B01")
+    expect(patient.locator(".case-details").first).to_contain_text("診療室 2")
+    expect(patient.locator(".case-details").first).to_contain_text("B01")
     expect(dashboard.locator('[data-location="R2"]')).to_contain_text("P07")
     nurse.locator("#role").select_option("N03")
     parked = coordinates(cart)
@@ -135,7 +135,7 @@ def concurrent_demo(browser, dashboard, nurse):
     for task in work:
         advance(task, "deliver")
     expect(dashboard.locator('.trolley[data-stage="returning"]')).to_have_count(2)
-    expect(dashboard.locator('.trolley[data-stage="available"]')).to_have_count(3, timeout=8500)
+    expect(dashboard.locator('.trolley[data-stage="available"]')).to_have_count(5, timeout=8500)
 
 
 def main():

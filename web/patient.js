@@ -1,4 +1,5 @@
-import { $, escapeHtml, locationName, notice, patientStatus, pill, request, stream } from "./shared.js";
+import { $, careEvent, conditionStatus, doctorDuty, escapeHtml, locationName, notice, patientStatus, pill, request,
+  stream, taskStatus } from "./shared.js";
 
 const content = $("#content");
 let lastMarkup = "";
@@ -37,7 +38,7 @@ function render(state) {
     lastMarkup = "";
     return;
   }
-  const { patient, task, transport, queue } = state;
+  const { patient, task, nursing, transport, queue } = state;
   const timing = patient?.timing;
   const queueName = { general: "一般候診", er: "急救等待", or: "手術等待" };
   const liveTask = task && task.status !== "done";
@@ -57,6 +58,18 @@ function render(state) {
         <div><dt>檢傷級別</dt><dd>${patient.level && !["triage", "triaging"].includes(patient.status) ? `第 ${patient.level} 級` : "尚未完成檢傷"}</dd></div>
         ${queue ? `<div><dt>${queueName[queue.kind]}順位</dt><dd>第 ${queue.rank} 位${queue.projected_room ? `・預計 ${locationName(queue.projected_room)}` : ""}</dd></div>` : ""}
       </dl>
+      ${patient.primary_doctor_id ? `<dl class="case-details">
+        <div><dt>主責醫師</dt><dd>${patient.primary_doctor_id}</dd></div>
+        <div><dt>首次診療醫師</dt><dd>${patient.initial_doctor_id}</dd></div>
+        ${patient.rescue_doctor_id ? `<div><dt>急救醫師</dt><dd>${patient.rescue_doctor_id}</dd></div>` : ""}
+        ${patient.surgeon_id ? `<div><dt>手術醫師</dt><dd>${patient.surgeon_id}</dd></div>` : ""}
+        <div><dt>負責護理師</dt><dd>${patient.assigned_nurse_id || "—"}</dd></div>
+        <div><dt>病況</dt><dd>${conditionStatus[patient.condition_status]}</dd></div>
+        ${patient.follow_up ? `<div><dt>複診</dt><dd>${doctorDuty[patient.follow_up.stage] || "等待醫師"} ${patient.follow_up.doctor || ""}</dd></div>` : ""}
+        ${patient.observation.active ? `<div><dt>已留觀</dt><dd data-wait="observation"></dd></div>
+          <div><dt>上次巡房</dt><dd data-wait="last-round">${patient.observation.last_round_at_ms ? "" : "尚未巡房"}</dd></div>
+          <div><dt>下次巡房</dt><dd data-wait="next-round"></dd></div>` : ""}
+      </dl>` : ""}
       ${transport?.destination && !["bed_reserved", "moving_bed"].includes(patient.status) ?
         `<p class="call">轉送目的地 ${locationName(transport.destination)}・${patientStatus[patient.status]}</p>` : ""}
       ${patient.status === "called" ? `<p class="call">請至${locationName(patient.destination)}，由醫師確認開始看診。</p>` : ""}
@@ -68,8 +81,12 @@ function render(state) {
       ${patient.status === "moving_bed" ? '<p class="call">移動中，入住由護理師確認。</p>' : ""}
       ${patient.status === "discharged" ? '<button data-action="new" class="secondary">開始新掛號</button>' :
         liveTask ? '<button data-action="progress" class="secondary">查看求助進度</button>' :
-          '<button data-action="help" class="danger">緊急求助</button>'}
-    </section>${rescueMarkup(task)}` :
+          '<button data-action="help" class="danger">緊急求助 SOS</button>'}
+      ${patient.status !== "discharged" ? nursing ? `<p>一般護理求助・${taskStatus[nursing.status]}</p>` :
+        '<button data-action="nursing" class="secondary">一般護理求助</button>' : ""}
+    </section>${rescueMarkup(task)}${patient.care_history.length ? `<details id="patient-care" class="panel">
+      <summary>照護與交接紀錄</summary><ol>${patient.care_history.map(entry =>
+        `<li>${careEvent[entry.event]}・${entry.actor || "—"}・${locationName(entry.location)}</li>`).join("")}</ol></details>` : ""}` :
     `<section class="panel"><h2>新增掛號</h2>
       <form id="registration" class="stack">
         <label>症狀描述<textarea name="symptoms" maxlength="120" required placeholder="例如：頭暈、胸悶"></textarea></label>
@@ -82,6 +99,7 @@ function render(state) {
       </div></section>` : ""}`;
   if (markup !== lastMarkup) {
     const open = $("#help-progress")?.open;
+    const careOpen = $("#patient-care")?.open;
     const draft = $("#registration");
     const values = draft ? new FormData(draft) : null;
     content.innerHTML = markup;
@@ -91,6 +109,7 @@ function render(state) {
       replacement.elements.location.value = values.get("location");
     }
     if (task && (open || liveTask)) $("#help-progress").open = true;
+    if (careOpen && $("#patient-care")) $("#patient-care").open = true;
     lastMarkup = markup;
   }
   if (timing) {
@@ -98,6 +117,13 @@ function render(state) {
     updateWait("general", timing.general_wait_ms);
     updateWait("er", timing.er_wait_ms);
     updateWait("or", timing.or_wait_ms);
+  }
+  if (patient?.observation.active) {
+    const time = patient.observation;
+    updateWait("observation", time.elapsed_ms);
+    if (time.last_round_at_ms) updateWait("last-round", time.last_round_ago_ms);
+    if (time.overdue) $('[data-wait="next-round"]').textContent = "巡房逾時";
+    else updateWait("next-round", Math.max(0, time.next_round_in_ms));
   }
 }
 
@@ -128,6 +154,7 @@ content.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   if (button.dataset.action === "help") run("/api/patient/help", {});
+  if (button.dataset.action === "nursing") run("/api/patient/nursing-help", {});
   if (button.dataset.action === "new") run("/api/patient/new", {}, true);
   if (button.dataset.action === "claim") run(`/api/demo/claim/${button.dataset.code}`, {}, true);
   if (button.dataset.action === "progress") {

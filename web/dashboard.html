@@ -109,6 +109,17 @@
         </table>
       </div>
     </section>
+    <section id="observation-care" class="panel clinic-schedule" aria-labelledby="observation-title">
+      <div class="panel-heading"><h2 id="observation-title">留觀照護監控</h2><span id="observation-summary" class="pill"></span></div>
+      <div class="clinic-table-scroll" tabindex="0" role="region" aria-labelledby="observation-title">
+        <table class="clinic-table observation-table" aria-labelledby="observation-title">
+          <thead><tr><th scope="col">床位</th><th scope="col">病患</th><th scope="col">留觀／病況</th>
+            <th scope="col">醫護</th><th scope="col">已留觀</th><th scope="col">巡房</th><th scope="col">處置進度</th></tr></thead>
+          <tbody id="observation-beds"></tbody>
+        </table>
+      </div>
+      <div class="operation-list observation-staff" id="observation-staff"></div>
+    </section>
     <section id="emergencies" class="panel operations" aria-labelledby="emergency-title">
       <div class="panel-heading"><h2 id="emergency-title">緊急事件監控</h2><span id="emergency-tally" class="pill"></span></div>
       <div id="emergency-reports" class="operation-list"></div>
@@ -131,18 +142,43 @@
         <button>登入啟用控制</button>
       </form>
       <form id="resource-controls" class="simulation-form" hidden>
-        <label>護理師<input name="nurses" type="number" min="3" max="7" required></label>
+        <label>護理師<input name="nurses" type="number" min="3" max="9" required></label>
         <label>一般診療醫師<input name="doctors" type="number" min="1" max="3" required></label>
         <label>急救床與醫師<input name="er" type="number" min="1" max="2" required></label>
         <label>檢傷站<input name="triage" type="number" min="1" max="2" required></label>
         <label>留觀病床<input name="beds" type="number" min="4" max="10" required></label>
-        <label>移動推床<input name="trolleys" type="number" min="1" max="3" required></label>
+        <label>移動推床<input name="trolleys" type="number" min="1" max="5" required></label>
         <button>套用資源配置</button>
       </form>
       <form id="emergency-controls" class="simulation-form" hidden>
         <label>指定病患<select name="patient" required></select></label>
         <button class="secondary">觸發緊急求助</button>
       </form>
+      <details id="care-tools" class="care-tools" hidden>
+        <summary>留觀參數與展示情境</summary>
+        <form id="care-settings" class="simulation-form">
+          <label>巡房間隔（秒）<input name="round_interval" type="number" min="1" max="3600" required></label>
+          <label>巡房評估最短（秒）<input name="round_min" type="number" min="1" max="3600" required></label>
+          <label>巡房評估最長（秒）<input name="round_max" type="number" min="1" max="3600" required></label>
+          <label>一般留觀最短（秒）<input name="observation_min" type="number" min="1" max="3600" required></label>
+          <label>一般留觀最長（秒）<input name="observation_max" type="number" min="1" max="3600" required></label>
+          <label>術後留觀最短（秒）<input name="postoperative_min" type="number" min="1" max="3600" required></label>
+          <label>術後留觀最長（秒）<input name="postoperative_max" type="number" min="1" max="3600" required></label>
+          <label>病況異常機率（%）<input name="abnormal_rate" type="number" min="0" max="100" required></label>
+          <label>急救後手術機率（%）<input name="surgery_rate" type="number" min="0" max="100" required></label>
+          <div class="buttons form-actions"><button>套用留觀模擬參數</button></div>
+        </form>
+        <form class="simulation-form" id="care-scenario">
+          <label>留觀病患<select name="patient"></select></label>
+          <label>留觀情境<select name="event">
+            <option value="review">留觀病患需要複診</option><option value="crisis">留觀病患突然危急</option>
+            <option value="postoperative">術後病患異常</option><option value="busy_consultation">主責醫師診療中</option>
+            <option value="busy_surgery">主責醫師手術中</option><option value="full_er">急救滿載時留觀危急</option>
+            <option value="rounds">多床同時到達巡房期限</option><option value="carts">同時需要多張推床</option>
+          </select></label>
+          <div class="buttons form-actions"><button class="secondary">觸發留觀情境</button></div>
+        </form>
+      </details>
       <form id="simulation-controls" class="simulation-form" hidden>
         <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
         <label>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>

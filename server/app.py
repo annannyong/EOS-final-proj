@@ -20,7 +20,7 @@ CORE_KEY = os.getenv("ER_CORE_KEY", "")
 DEMO = os.getenv("ER_DEMO") == "1"
 STAFF_USER = os.getenv("ER_STAFF_USER", "er")
 STAFF_PASSWORD = os.getenv("ER_STAFF_PASSWORD", "er-demo" if DEMO else "")
-NURSES = {f"N{i:02}" for i in range(1, 8)}
+NURSES = {f"N{i:02}" for i in range(1, 10)}
 DOCTORS = {f"D{i:02}" for i in range(1, 4)}
 SPECIALISTS = {f"D{i:02}" for i in range(4, 7)}
 VISIT_ROLES = DOCTORS | SPECIALISTS
@@ -29,6 +29,7 @@ ERRORS = {
     "invalid": "資料格式不正確。",
     "resource_busy": "無法停用正在使用或已預留的資源。",
     "protected_required": "請等護理師開始推送病患，或急救／手術支援就緒，再觸發此情境。",
+    "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
     "capacity": "目前已達展示容量上限。",
     "not_found": "找不到這筆案件或任務。",
     "closed": "案件已結束。",
@@ -127,6 +128,7 @@ class TaskAction(RoleAction):
     level: int = Field(default=0, ge=0, le=5)
     needs_bed: bool = False
     needs_er: bool = False
+    assessment: Literal["none", "stable", "mild", "review", "critical"] = "none"
 
 
 class TriageStart(RoleAction):
@@ -137,6 +139,31 @@ class Visit(RoleAction):
     action: Literal["start", "finish", "takeover"]
     outcome: Literal["leave", "bed", "resume", "surgery"] = "leave"
     surgery_urgency: int = Field(default=2, ge=1, le=3)
+
+
+class Review(RoleAction):
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+    lease: int = Field(gt=0)
+    review_id: int = Field(gt=0)
+    action: Literal["accept", "arrive", "start", "finish", "takeover"]
+    outcome: Literal["continue", "adjust", "rescue", "discharge"] = "continue"
+
+
+class CareSettings(BaseModel):
+    round_interval: int = Field(ge=1, le=3600)
+    round_min: int = Field(ge=1, le=3600)
+    round_max: int = Field(ge=1, le=3600)
+    observation_min: int = Field(ge=1, le=3600)
+    observation_max: int = Field(ge=1, le=3600)
+    postoperative_min: int = Field(ge=1, le=3600)
+    postoperative_max: int = Field(ge=1, le=3600)
+    abnormal_rate: int = Field(ge=0, le=100)
+    surgery_rate: int = Field(ge=0, le=100)
+
+
+class CareDemo(BaseModel):
+    event: Literal["review", "crisis", "postoperative", "busy_consultation", "busy_surgery", "full_er", "rounds", "carts"]
+    patient: int = Field(default=0, ge=0)
 
 
 class Demo(BaseModel):
@@ -155,12 +182,12 @@ class Simulation(BaseModel):
 
 
 class Resources(BaseModel):
-    nurses: int = Field(ge=3, le=7)
+    nurses: int = Field(ge=3, le=9)
     doctors: int = Field(ge=1, le=3)
     er: int = Field(ge=1, le=2)
     triage: int = Field(ge=1, le=2)
     beds: int = Field(ge=4, le=10)
-    trolleys: int = Field(ge=1, le=3)
+    trolleys: int = Field(ge=1, le=5)
 
 
 def require_staff(session, role=None, allowed=ROLES):
@@ -177,7 +204,7 @@ def require_demo():
 
 def public_patient(patient, include_symptoms=False):
     return {key: value for key, value in patient.items()
-            if key != "owner" and (key != "symptoms" or include_symptoms)}
+            if key != "owner" and (key not in {"symptoms", "care_history"} or include_symptoms)}
 
 
 def active_tasks(state):
@@ -214,16 +241,17 @@ def project(state, view, session, role=None):
         cases = [t for t in state["tasks"] if patient and t["patient_id"] == patient["id"]]
         task = max((t for t in cases if t["kind"] in {"aid", "site"}),
                    key=lambda t: (t["status"] != "done", t["id"]), default=None)
+        nursing = next((t for t in cases if t["kind"] == "nursing_help" and t["status"] != "done"), None)
         transport = next((t for t in cases if t["kind"] == "transport" and t["status"] not in {"done", "returning"}), None)
         queues = state["clinic_schedule"]["queues"]
         position = next(({**entry, "kind": kind} for kind, entries in queues.items() for entry in entries
                          if patient and entry["patient_id"] == patient["id"]), None)
         return {**meta, "patient": public_patient(patient, True) if patient else None,
-                "task": task, "transport": transport, "queue": position}
+                "task": task, "nursing": nursing, "transport": transport, "queue": position}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
                   "simulation", "attendance", "statistics", "capacity", "emergencies",
-                  "triage_stations", "observation_queue", "performance")
+                  "triage_stations", "observation_queue", "performance", "care_settings", "care_statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
@@ -234,20 +262,24 @@ def project(state, view, session, role=None):
         return meta
     tasks = [task for task in active_tasks(state) if task["nurse"] == role]
     room = next((r for r in [*state["rooms"], *state["resources"]] if r.get("doctor") == role), None)
+    doctor = next((m for m in state["staff"] if m["id"] == role), None) if role in VISIT_ROLES else None
     cases = {task["patient_id"] for task in tasks}
     if room:
         cases.add(room["patient_id"])
+    if doctor and doctor["review"]:
+        cases.add(doctor["review"]["patient_id"])
     can_triage = role in NURSES and not tasks
     site = next((task for task in tasks
                  if task["kind"] == "site" and task["status"] == "arrived" and not task["patient_id"]), None)
     return {
-        **meta, "role": role, "tasks": tasks, "room": room, "can_triage": can_triage,
+        **meta, "role": role, "tasks": tasks, "room": room, "doctor": doctor, "can_triage": can_triage,
+        "primary_cases": [public_patient(p, True) for p in [*state["patients"], *state["care_archive"]]
+                          if doctor and p["primary_doctor_id"] == role],
         "cases": [public_patient(p, True) for p in state["patients"] if p["id"] in cases],
         "triage": [public_patient(p, True) for p in state["patients"]
                    if can_triage and p["status"] == "triage"],
         "nearby": [public_patient(p) for p in state["patients"]
                    if site and p["location"] == site["location"] and p["status"] not in {"discharged", "moving_bed", "moving_er", "moving_or", "moving_room"}],
-        "beds": [public_patient(p) for p in state["patients"] if p["status"] in {"bed", "recovery"}],
         "suspended": [task for task in state["tasks"] if task["suspended_nurse"] and
                       f'N{task["suspended_nurse"]:02}' == role and
                       task["status"] in {"suspended", "parking_cart", "resuming"}],
@@ -309,6 +341,14 @@ async def help_patient(request: Request):
     return await core("HELP", patient["id"], patient["owner"])
 
 
+@app.post("/api/patient/nursing-help")
+async def nursing_help(request: Request):
+    patient = owned_patient(await core("STATE"), request.session)
+    if not patient:
+        raise HTTPException(404, "找不到目前案件。")
+    return await core("HELP", patient["id"], patient["owner"], "nursing")
+
+
 @app.post("/api/patient/new")
 async def new_case(request: Request):
     patient = owned_patient(await core("STATE"), request.session)
@@ -357,7 +397,7 @@ async def task_action(task_id: int, body: TaskAction, request: Request):
     require_staff(request.session, body.role, NURSES)
     value = body.patient if body.action == "link" else body.level
     return await core("TASK", body.role, task_id, body.lease,
-                      body.action, value, int(body.needs_bed), body.instance, int(body.needs_er))
+                      body.action, value, int(body.needs_bed), body.instance, int(body.needs_er), body.assessment)
 
 
 @app.post("/api/staff/triage/{patient_id}/start")
@@ -374,8 +414,31 @@ async def visit(patient_id: int, body: Visit, request: Request):
 
 @app.post("/api/staff/bed/{patient_id}/release")
 async def release(patient_id: int, body: RoleAction, request: Request):
-    require_staff(request.session, body.role)
+    require_staff(request.session, body.role, VISIT_ROLES)
     return public_patient(await core("RELEASE", body.role, patient_id))
+
+
+@app.post("/api/staff/review/{patient_id}")
+async def review(patient_id: int, body: Review, request: Request):
+    require_staff(request.session, body.role, VISIT_ROLES)
+    return public_patient(await core("REVIEW", body.role, patient_id, body.lease, body.review_id,
+                                     body.action, body.outcome, body.instance), True)
+
+
+@app.post("/api/demo/care/settings")
+async def set_care(body: CareSettings, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("CARE_CONFIG", body.round_interval, body.round_min, body.round_max, body.observation_min,
+                      body.observation_max, body.postoperative_min, body.postoperative_max,
+                      body.abnormal_rate, body.surgery_rate)
+
+
+@app.post("/api/demo/care/scenario")
+async def load_care_demo(body: CareDemo, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("CARE_DEMO", body.event, body.patient)
 
 
 @app.post("/api/demo/load")
