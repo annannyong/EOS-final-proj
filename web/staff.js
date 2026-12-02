@@ -1,4 +1,5 @@
-import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream, taskStatus, transportPhase, urgentKind } from "./shared.js";
+import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream,
+  surgeryUrgency, taskStatus, transportPhase, urgentKind } from "./shared.js";
 
 const identity = $("#identity");
 const content = $("#content");
@@ -85,6 +86,9 @@ function roomPanel(state) {
   const outcomes = procedure === "手術" ? '<option value="bed">術後留觀</option>' :
     `<option value="leave">離院</option><option value="bed" ${patient.needs_bed ? "selected" : ""}>等待病床</option>
       ${procedure ? '<option value="resume">回一般診療</option><option value="surgery">需要手術</option>' : ""}`;
+  const urgencyField = procedure === "急救" ? `<label data-surgery-urgency hidden>手術緊急程度
+    <select name="surgery_urgency">${Object.entries(surgeryUrgency).map(([code, label]) =>
+      `<option value="${code}" ${code === "2" ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : "";
   return `<section class="panel stack"><div class="case-heading"><h2>${locationName(state.room.location)}｜${patient.code}</h2>
     ${pill(patientStatus[patient.status], "warn")}</div>
     <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
@@ -93,10 +97,15 @@ function roomPanel(state) {
       <button class="secondary">接管診療</button></form>` : ""}
     ${canStart || active ? `<form class="stack" data-action="visit" data-id="${patient.id}" data-step="${canStart ? "start" : "finish"}">
       ${canStart ? `<button ${procedure && !state.room.support_ready ? "disabled" : ""}>開始${action}</button>` :
-        `<label>${action}後安排<select name="outcome">${outcomes}</select></label><button>完成${action}</button>`}
+        `<label>${action}後安排<select name="outcome">${outcomes}</select></label>${urgencyField}<button>完成${action}</button>`}
     </form>` : ""}
     ${procedure && canStart && !state.room.support_ready ? '<p class="muted">等候護理支援抵達後開始。</p>' : ""}
   </section>`;
+}
+
+function showSurgeryUrgency(form) {
+  const field = $("[data-surgery-urgency]", form);
+  if (field) field.hidden = form.elements.outcome.value !== "surgery";
 }
 
 function render(state) {
@@ -157,6 +166,7 @@ function render(state) {
       else if (el.type !== "select-one" || [...el.options].some(option => option.value === value))
         el.value = value ?? "";
     }
+    showSurgeryUrgency(form);
   }
   lastMarkup = markup;
 }
@@ -193,6 +203,9 @@ identity.addEventListener("change", (event) => {
 identity.addEventListener("click", (event) => {
   if (event.target.id === "logout") run("/api/staff/logout", {}, true);
 });
+content.addEventListener("change", event => {
+  if (event.target.name === "outcome") showSurgeryUrgency(event.target.form);
+});
 content.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.target;
@@ -205,7 +218,7 @@ content.addEventListener("submit", (event) => {
   });
   if (action === "triage") run(`/api/staff/triage/${id}/start`, { role, instance });
   if (action === "visit") run(`/api/staff/visit/${id}`, {
-    role, action: step, outcome: data.outcome || "leave"
+    role, action: step, outcome: data.outcome || "leave", surgery_urgency: Number(data.surgery_urgency || 2)
   });
   if (action === "bed") run(`/api/staff/bed/${id}/release`, { role });
 });

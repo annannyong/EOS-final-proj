@@ -74,6 +74,8 @@ def main():
                 staff.get_by_role("button", name=f"開始{name}").click()
                 expect(dashboard.locator(f'[data-clinic-room="{location}"]')).to_contain_text(f"{name}中")
                 staff.locator('select[name="outcome"]').select_option(outcome)
+                if outcome == "surgery":
+                    staff.get_by_label("手術緊急程度").select_option("1")
                 staff.get_by_role("button", name=f"完成{name}").click()
 
             transfer("ER01", "轉送急救室")

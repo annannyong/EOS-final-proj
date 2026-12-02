@@ -136,6 +136,7 @@ class TriageStart(RoleAction):
 class Visit(RoleAction):
     action: Literal["start", "finish", "takeover"]
     outcome: Literal["leave", "bed", "resume", "surgery"] = "leave"
+    surgery_urgency: int = Field(default=2, ge=1, le=3)
 
 
 class Demo(BaseModel):
@@ -143,11 +144,12 @@ class Demo(BaseModel):
 
 
 class Simulation(BaseModel):
-    action: Literal["reset", "start", "pause", "configure", "event"]
+    action: Literal["reset", "start", "pause", "configure", "event", "aging"]
     seed: int = Field(default=42, ge=1, le=2147483647)
     initial: int = Field(default=15, ge=5, le=30)
     interval: int = Field(default=8, ge=2, le=30)
     speed: int = Field(default=1, ge=1, le=4)
+    aging_interval: int = Field(default=60, ge=1, le=3600)
     event: Literal["ambulance", "surge", "timeout", "beds", "routine", "critical",
                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
 
@@ -213,10 +215,11 @@ def project(state, view, session, role=None):
         task = max((t for t in cases if t["kind"] in {"aid", "site"}),
                    key=lambda t: (t["status"] != "done", t["id"]), default=None)
         transport = next((t for t in cases if t["kind"] == "transport" and t["status"] not in {"done", "returning"}), None)
+        queues = state["clinic_schedule"]["queues"]
+        position = next(({**entry, "kind": kind} for kind, entries in queues.items() for entry in entries
+                         if patient and entry["patient_id"] == patient["id"]), None)
         return {**meta, "patient": public_patient(patient, True) if patient else None,
-                "task": task, "transport": transport,
-                "queue": next((entry for entry in state.get("clinic_schedule", {}).get("queue", [])
-                               if patient and entry["patient_id"] == patient["id"]), None)}
+                "task": task, "transport": transport, "queue": position}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
                   "simulation", "attendance", "statistics", "capacity", "emergencies",
@@ -366,7 +369,7 @@ async def triage_start(patient_id: int, body: TriageStart, request: Request):
 @app.post("/api/staff/visit/{patient_id}")
 async def visit(patient_id: int, body: Visit, request: Request):
     require_staff(request.session, body.role, VISIT_ROLES)
-    return public_patient(await core("VISIT", body.role, patient_id, body.action, body.outcome), True)
+    return public_patient(await core("VISIT", body.role, patient_id, body.action, body.outcome, body.surgery_urgency), True)
 
 
 @app.post("/api/staff/bed/{patient_id}/release")
@@ -390,6 +393,8 @@ async def control_simulation(body: Simulation, request: Request):
         return await core("SIM", body.action, body.seed, body.initial, body.interval, body.speed)
     if body.action == "configure":
         return await core("SIM", "configure", body.interval, body.speed)
+    if body.action == "aging":
+        return await core("SIM", "aging", body.aging_interval)
     if body.action == "event":
         if body.event is None:
             raise HTTPException(422, "請選擇要觸發的事件。")

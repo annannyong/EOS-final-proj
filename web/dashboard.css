@@ -296,6 +296,7 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .clinic-queue-heading p { font-size: .8rem; }
 .clinic-table-scroll { max-height: min(48vh, 30rem); overflow: auto; margin: 0 14px; border: 1px solid var(--line); border-radius: 8px; }
 .clinic-table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 440px; text-align: left; font-variant-numeric: tabular-nums; }
+.clinic-table:has(#clinic-queue) { min-width: 620px; }
 .clinic-table th, .clinic-table td { padding: 9px 12px; font-size: .87rem; }
 .clinic-table thead { position: sticky; top: 0; z-index: 1; background: #1f3647; }
 .clinic-table thead th { color: #c5d9e6; font-size: .78rem; }

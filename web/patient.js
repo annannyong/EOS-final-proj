@@ -2,21 +2,16 @@ import { $, escapeHtml, locationName, notice, patientStatus, pill, request, stre
 
 const content = $("#content");
 let lastMarkup = "";
-let waiting;
 let busy = false;
 
 function waitLabel(seconds) {
   return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
 }
 
-function updateClock() {
-  const clock = $("#waiting-time");
-  if (clock && waiting) {
-    const elapsed = waiting.live ? Math.floor((performance.now() - waiting.sample) / 1000) : 0;
-    clock.textContent = waitLabel(waiting.seconds + elapsed);
-  }
+function updateWait(label, milliseconds) {
+  const clock = $(`[data-wait="${label}"]`);
+  if (clock) clock.textContent = waitLabel(Math.floor(milliseconds / 1000));
 }
-setInterval(updateClock, 250);
 
 function rescueMarkup(task) {
   if (!task) return "";
@@ -37,18 +32,14 @@ function rescueMarkup(task) {
 
 function render(state) {
   if (!state.online) {
-    if (!waiting) content.innerHTML = '<section class="panel">等待 RPi 同步。掛號及求助需由 RPi 確認。</section>';
-    if (waiting) {
-      updateClock();
-      waiting.seconds += waiting.live ? Math.floor((performance.now() - waiting.sample) / 1000) : 0;
-      waiting.live = false;
-    }
+    if (!$(".case-id", content))
+      content.innerHTML = '<section class="panel">等待 RPi 同步。掛號及求助需由 RPi 確認。</section>';
     lastMarkup = "";
     return;
   }
   const { patient, task, transport, queue } = state;
-  if (patient) waiting = { live: patient.waiting_clock, seconds: patient.wait_seconds, sample: performance.now() };
-  else waiting = undefined;
+  const timing = patient?.timing;
+  const queueName = { general: "一般候診", er: "急救等待", or: "手術等待" };
   const liveTask = task && task.status !== "done";
   const status = patient?.status === "bed_reserved" && transport?.status === "en_route"
     ? "護理師前往中" : patientStatus[patient?.emergency_state || patient?.status];
@@ -59,9 +50,12 @@ function render(state) {
       <dl class="case-details">
         <div><dt>目前位置</dt><dd>${patient.status === "discharged" ? "已離院" : locationName(patient.location)}</dd></div>
         <div><dt>${["bed_reserved", "moving_bed", "bed"].includes(patient.status) ? "目的床號" : "要去的位置"}</dt><dd>${locationName(patient.destination || (patient.status === "bed" ? patient.location : null))}</dd></div>
-        <div><dt>等待時間</dt><dd id="waiting-time"></dd></div>
+        <div><dt>累積一般候診</dt><dd data-wait="total-general"></dd></div>
+        ${queue?.kind === "general" ? '<div><dt>本次一般候診</dt><dd data-wait="general"></dd></div>' : ""}
+        ${timing?.confirmed_critical_at_ms ? '<div><dt>急救資源等待</dt><dd data-wait="er"></dd></div>' : ""}
+        ${patient.surgery_urgency ? '<div><dt>手術資源等待</dt><dd data-wait="or"></dd></div>' : ""}
         <div><dt>檢傷級別</dt><dd>${patient.level && !["triage", "triaging"].includes(patient.status) ? `第 ${patient.level} 級` : "尚未完成檢傷"}</dd></div>
-        ${queue ? `<div><dt>候診順位</dt><dd>第 ${queue.rank} 位${queue.projected_room ? `・預計 ${locationName(queue.projected_room)}` : ""}</dd></div>` : ""}
+        ${queue ? `<div><dt>${queueName[queue.kind]}順位</dt><dd>第 ${queue.rank} 位${queue.projected_room ? `・預計 ${locationName(queue.projected_room)}` : ""}</dd></div>` : ""}
       </dl>
       ${transport?.destination && !["bed_reserved", "moving_bed"].includes(patient.status) ?
         `<p class="call">轉送目的地 ${locationName(transport.destination)}・${patientStatus[patient.status]}</p>` : ""}
@@ -99,7 +93,12 @@ function render(state) {
     if (task && (open || liveTask)) $("#help-progress").open = true;
     lastMarkup = markup;
   }
-  updateClock();
+  if (timing) {
+    updateWait("total-general", timing.total_general_wait_ms);
+    updateWait("general", timing.general_wait_ms);
+    updateWait("er", timing.er_wait_ms);
+    updateWait("or", timing.or_wait_ms);
+  }
 }
 
 const feed = stream("patient", render);

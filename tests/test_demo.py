@@ -170,9 +170,9 @@ class DemoTest(unittest.TestCase):
         state = self.wait_for_dashboard(assigned)
         return next(t for t in state["tasks"] if t["patient_id"] == case["id"] and t["kind"] == "transport" and t["status"] == "assigned")
 
-    def visit(self, case, action, outcome="leave", doctor="D02", status=200):
+    def visit(self, case, action, outcome="leave", doctor="D02", status=200, surgery_urgency=2):
         return self.staff.send(f"/api/staff/visit/{case['id']}",
-                               {"role": doctor, "action": action, "outcome": outcome}, status)
+                               {"role": doctor, "action": action, "outcome": outcome, "surgery_urgency": surgery_urgency}, status)
 
     def resources(self, status=200, **options):
         return self.staff.send("/api/demo/resources", {
@@ -421,7 +421,11 @@ class DemoTest(unittest.TestCase):
         self.action(task, "complete", level=2)
         visiting = self.visit(case, "start")
         self.assertEqual((visiting["location"], visiting["destination"]), ("R2", None))
-        self.assertGreaterEqual(visiting["wait_seconds"], 1)
+        self.assertEqual(visiting["wait_seconds"], 0)
+        timing = visiting["timing"]
+        self.assertGreaterEqual(timing["consultation_started_at_ms"] - timing["registered_at_ms"], 1000)
+        self.assertIsNotNone(timing["emergency_requested_at_ms"])
+        self.assertIsNone(timing["confirmed_critical_at_ms"])
         time.sleep(1.05)
         finished = self.visit(case, "finish")
         self.assertEqual(finished["wait_seconds"], visiting["wait_seconds"])
@@ -607,7 +611,7 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(reassigned["id"], task["id"])
         self.assertNotEqual(reassigned["lease"], task["lease"])
 
-    def test_triage_priority_and_original_registration_order(self):
+    def test_triage_priority_and_longer_current_wait(self):
         full = []
         for doctor in ("D02", "D01", "D03"):
             _, case = self.register()
@@ -618,12 +622,13 @@ class DemoTest(unittest.TestCase):
         _, second = self.register()
         _, urgent = self.register()
         self.triage(second, 4)
+        time.sleep(.015)
         self.triage(first, 4)
         self.triage(urgent, 2)
         self.visit(full[0], "finish")
         self.assertEqual(self.staff.state("staff", "D02")["room"]["patient_id"], urgent["id"])
         self.visit(full[1], "finish", doctor="D01")
-        self.assertEqual(self.staff.state("staff", "D01")["room"]["patient_id"], first["id"])
+        self.assertEqual(self.staff.state("staff", "D01")["room"]["patient_id"], second["id"])
 
     def test_clinic_forecast_updates_over_websocket_without_pinning_patients(self):
         current = {}
@@ -636,11 +641,12 @@ class DemoTest(unittest.TestCase):
         _, priority = self.register()
         phone, raised = self.register()
         self.triage(raised, 4)
+        time.sleep(.015)
         self.triage(priority, 3)
         self.triage(early, 4)
 
         def queue_of(state):
-            return state.get("clinic_schedule", {}).get("queue", [])
+            return state.get("clinic_schedule", {}).get("queues", {}).get("general", [])
 
         def rows(snapshot):
             return [(row["rank"], row["patient"], row["level"], row["projected_room"])
@@ -651,8 +657,8 @@ class DemoTest(unittest.TestCase):
 
         with self.browser().ws("dashboard") as monitor:
             snapshot = await_feed(monitor, lambda s: len(queue_of(s)) == 3)
-            self.assertEqual(rows(snapshot), [(1, priority["code"], 3, "R2"), (2, early["code"], 4, "R1"),
-                                               (3, raised["code"], 4, "R3")])
+            self.assertEqual(rows(snapshot), [(1, priority["code"], 3, "R2"), (2, raised["code"], 4, "R1"),
+                                               (3, early["code"], 4, "R3")])
             self.assertEqual((room(snapshot, "R2")["patient"], room(snapshot, "R2")["next_patient"],
                               room(snapshot, "R2")["waiting_count"]), (current["D02"]["code"], priority["code"], 1))
             self.assertEqual(room(snapshot, "ER01")["stage"], "standby")
@@ -702,28 +708,174 @@ class DemoTest(unittest.TestCase):
         self.simulation("start", initial=12, interval=30, speed=2)
 
         def mixed(state):
-            queue = state["clinic_schedule"]["queue"]
-            return (any(row["patient_id"] == waiting_phone["id"] for row in queue) and
-                    any(row["patient"].startswith("S") and row["projected_room"] in {"R1", "R2", "R3"} for row in queue)
-                    and any(row["projected_room"] in {"ER01", "ER02"} for row in queue))
+            queues = state["clinic_schedule"]["queues"]
+            return (any(row["patient_id"] == waiting_phone["id"] for row in queues["general"]) and
+                    any(row["patient"].startswith("S") for row in queues["general"]) and bool(queues["er"]))
 
-        state = self.wait_for_dashboard(mixed)
+        self.wait_for_dashboard(mixed)
         self.simulation("pause")
         state = self.staff.state()
         self.assertTrue(mixed(state))
         schedule = state["clinic_schedule"]
-        queue = schedule["queue"]
+        queues = schedule["queues"]
         people = {p["id"]: p for p in state["patients"]}
-        self.assertEqual([(row["level"], row["patient_id"]) for row in queue],
-                         sorted((row["level"], row["patient_id"]) for row in queue))
-        for row in queue:
-            if row["projected_room"]:
-                self.assertEqual(row["projected_room"] in {"ER01", "ER02"}, people[row["patient_id"]]["needs_er"])
+        sort = [(r["effective_priority"], r["level"], -people[r["patient_id"]]["timing"]["general_wait_ms"], r["patient_id"])
+                for r in queues["general"]]
+        self.assertEqual(sort, sorted(sort))
+        for kind, destinations in (("general", {"R1", "R2", "R3"}), ("er", {"ER01", "ER02"}), ("or", {"OR01"})):
+            for row in queues[kind]:
+                self.assertIn(row["projected_room"], destinations | {None})
+                if kind == "er":
+                    self.assertTrue(people[row["patient_id"]]["needs_er"])
         for room in schedule["rooms"]:
-            rows = [row for row in queue if row["projected_room"] == room["location"]]
+            rows = [row for queue in queues.values() for row in queue if row["projected_room"] == room["location"]]
             self.assertEqual(room["waiting_count"], len(rows))
             self.assertEqual(room["next_patient"], rows[0]["patient"] if rows else None)
 
+    def test_general_aging_at_120_seconds_and_escalation_preserve_wait(self):
+        self.resources(doctors=1, er=1)
+        self.simulation("aging", aging_interval=60)
+        self.simulation("reset", initial=5, interval=30, speed=4, seed=42)
+        _, doctor_case = self.register()
+        self.triage(doctor_case)
+        self.visit(doctor_case, "start", doctor="D01")
+        _, er_case = self.register()
+        self.triage(er_case, 1)
+        _, old = self.register()
+        self.triage(old, 5)
+        urgent_phone, urgent = self.register()
+        self.triage(urgent, 3)
+        aid = urgent_phone.send("/api/patient/help", {})
+        self.action(aid, "accept")
+        self.action(aid, "arrive")
+
+        def rows(kind="general"):
+            return {row["patient_id"]: row for row in self.staff.state()["clinic_schedule"]["queues"][kind]}
+
+        self.simulation("start")
+        self.wait_for_dashboard(lambda s: s["simulation"]["clock_ms"] >= 80000, timeout=24)
+        _, fresh = self.register()
+        self.triage(fresh, 4)
+        initial = rows()
+        self.assertEqual(initial[old["id"]]["effective_priority"], 4)
+        self.assertLess(initial[fresh["id"]]["rank"], initial[old["id"]]["rank"])
+
+        self.wait_for_dashboard(lambda s: s["simulation"]["clock_ms"] >= 120000, timeout=16)
+        self.simulation("pause")
+        frozen = rows()
+        self.assertLess(frozen[old["id"]]["rank"], frozen[fresh["id"]]["rank"])
+        self.assertEqual((frozen[old["id"]]["level"], frozen[old["id"]]["effective_priority"],
+                          frozen[old["id"]]["aging_boost"]), (5, 3, 2))
+        self.assertEqual((frozen[urgent["id"]]["level"], frozen[urgent["id"]]["effective_priority"]), (3, 2))
+        time.sleep(.35)
+        self.assertEqual(rows(), frozen)
+        before = self.case_state(urgent)["timing"]
+        self.assertGreaterEqual(before["total_general_wait_ms"], 120000)
+        self.assertEqual(before["er_wait_ms"], 0)
+
+        self.assertEqual(self.case_state(urgent)["level"], 3)
+        self.action(aid, "complete", level=1)
+        self.assertNotIn(urgent["id"], rows())
+        self.assertEqual(rows("er")[urgent["id"]]["wait_seconds"], 0)
+        state = self.case_state(urgent)
+        self.assertEqual((state["status"], state["level"], state["surgery_urgency"]), ("wait_er", 1, 0))
+        self.assertFalse(state["needs_surgery"])
+        self.assertEqual(state["timing"]["total_general_wait_ms"], before["total_general_wait_ms"])
+        self.assertGreaterEqual(state["timing"]["confirmed_critical_at_ms"], state["timing"]["emergency_requested_at_ms"])
+        self.assertEqual(urgent_phone.state("patient")["queue"]["kind"], "er")
+
+        self.simulation("reset", initial=5, interval=30, speed=2, seed=42)
+        self.assertEqual(self.case_state(urgent)["timing"], state["timing"])
+        self.simulation("start")
+        self.wait_for_dashboard(lambda s: s["simulation"]["clock_ms"] >= 1800)
+        self.simulation("pause")
+        self.assertGreaterEqual(self.case_state(urgent)["timing"]["er_wait_ms"], 1800)
+        expected = next(row for row in rows().values() if row["hold"] is None)
+        self.visit(doctor_case, "finish", doctor="D01")
+        self.assertEqual(self.staff.state("staff", "D01")["room"]["patient_id"], expected["patient_id"])
+
+    def test_er_strict_priority_uses_entry_time_and_reserves_on_release(self):
+        self.resources(er=1)
+        self.simulation("aging", aging_interval=1)
+        self.addCleanup(self.simulation, "aging", aging_interval=60)
+        _, occupant = self.register()
+        self.triage(occupant, 1)
+        self.transfer(occupant, "ER01", "moving_er")
+        support = self.active_task(occupant, "support", "ER01")
+        self.action(support, "accept")
+        self.action(support, "arrive")
+        self.visit(occupant, "start", doctor="D04")
+
+        _, registered_first = self.register()
+        _, level_two = self.register()
+        _, critical_first = self.register()
+        triage = self.start_triage(level_two)
+        self.action(triage, "complete", level=2, needs_er=True)
+        time.sleep(1.1)
+        self.triage(critical_first, 1)
+        self.triage(registered_first, 1)
+        schedule = self.staff.state()["clinic_schedule"]
+        self.assertTrue(schedule["er_shortage"])
+        queue = schedule["queues"]["er"]
+        self.assertEqual([row["patient_id"] for row in queue],
+                         [critical_first["id"], registered_first["id"], level_two["id"]])
+        self.assertGreaterEqual(queue[-1]["wait_seconds"], 1)
+        self.assertTrue(all("effective_priority" not in row and "aging_boost" not in row for row in queue))
+        self.assertEqual(self.case_state(occupant)["status"], "resuscitating")
+        self.assertEqual(self.case_state(critical_first)["timing"]["total_general_wait_ms"], 0)
+
+        support = self.active_task(critical_first, "support")
+        self.visit(occupant, "finish", doctor="D04")
+        reserved = self.case_state(critical_first)
+        self.assertEqual((reserved["status"], reserved["destination"]), ("er_reserved", "ER01"))
+        self.assertEqual(self.case_state(registered_first)["status"], "wait_er")
+        self.action(support, "accept", status=409)
+
+    def test_surgery_urgency_precedes_entry_time_without_aging(self):
+        self.simulation("aging", aging_interval=1)
+        self.addCleanup(self.simulation, "aging", aging_interval=60)
+
+        def rescue(doctor, bed):
+            _, case = self.register()
+            self.triage(case, 1)
+            self.assertFalse(self.case_state(case)["needs_surgery"])
+            self.transfer(case, bed, "moving_er")
+            support = self.active_task(case, "support", bed)
+            self.action(support, "accept")
+            self.action(support, "arrive")
+            self.visit(case, "start", doctor=doctor)
+            return case
+
+        in_or = rescue("D04", "ER01")
+        self.visit(in_or, "finish", "surgery", doctor="D04")
+        self.transfer(in_or, "OR01", "moving_or")
+        support = self.active_task(in_or, "support", "OR01")
+        self.action(support, "accept")
+        self.action(support, "arrive")
+        self.visit(in_or, "start", doctor="D06")
+
+        slow = rescue("D04", "ER01")
+        self.visit(slow, "finish", "surgery", doctor="D04", surgery_urgency=3)
+        time.sleep(1.1)
+        fast = rescue("D05", "ER02")
+        self.visit(fast, "finish", "surgery", doctor="D05", surgery_urgency=1)
+        queue = self.staff.state()["clinic_schedule"]["queues"]["or"]
+        self.assertEqual([(row["patient_id"], row["surgery_urgency"]) for row in queue],
+                         [(fast["id"], 1), (slow["id"], 3)])
+        self.assertGreaterEqual(queue[1]["wait_seconds"], 1)
+        self.assertTrue(all(row["resource_state"] == "occupied" and "aging_boost" not in row for row in queue))
+        self.assertEqual(self.case_state(in_or)["status"], "surgery")
+        self.assertIsNotNone(self.case_state(in_or)["timing"]["surgery_started_at_ms"])
+
+        self.visit(in_or, "finish", "bed", doctor="D06")
+        self.transfer(in_or, "B01", "moving_bed")
+        self.assertEqual(self.case_state(fast)["destination"], "OR01")
+        self.assertEqual(self.case_state(slow)["status"], "wait_or")
+        self.transfer(fast, "OR01", "moving_or")
+        same_urgency = rescue("D05", "ER02")
+        self.visit(same_urgency, "finish", "surgery", doctor="D05", surgery_urgency=3)
+        queue = self.staff.state()["clinic_schedule"]["queues"]["or"]
+        self.assertEqual([row["patient_id"] for row in queue], [slow["id"], same_urgency["id"]])
 
     def test_link_loss_refuses_to_confirm_and_resynchronizes(self):
         patient, _ = self.register()

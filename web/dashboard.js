@@ -1,5 +1,6 @@
 import {
-  $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream, taskStatus, transportPhase, urgentKind,
+  $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream, surgeryUrgency, taskStatus,
+  transportPhase, urgentKind,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
 
@@ -18,6 +19,7 @@ const eventNames = {
 };
 let lastState;
 let configKey;
+let agingInterval;
 let pending = false;
 
 function roomMarkup(state, byId, alertsAt) {
@@ -111,7 +113,14 @@ const clinicStages = {
   wait_or: ["等候轉運", "等候手術"], wait_recovery: ["等候轉運", "等待術後留觀"],
   room_reserved: ["已預留", "診間已預留"], moving_room: ["等候交接", "轉送診間"],
 };
-const clinicHolds = { aid: "緊急評估・暫緩叫號", demo: "展示流程・暫緩叫號", support: "現場支援・暫緩轉送" };
+const clinicHolds = {
+  aid: "緊急評估・暫緩叫號", demo: "展示流程・暫緩叫號", transfer: "等待原轉送安全結束",
+};
+const erTransfer = {
+  waiting_for_er: "等待急救床", waiting_for_dispatch: "等待轉送安排",
+  queued: "等待現場支援", assigned: "現場支援待接單", en_route: "護理師前往現場", arrived: "現場支援中",
+};
+const orResource = { occupied: "OR01 使用中", available: "OR01 可用", waiting_for_staff: "等待護理支援" };
 
 function formatDuration(seconds) {
   if (seconds === null) return "—";
@@ -126,12 +135,16 @@ function clinicMarkup(schedule) {
     connection.textContent = "核心尚未提供診間排程";
     connection.classList.add("warn");
     $("#clinic-rooms").replaceChildren();
-    $("#clinic-queue").innerHTML = '<tr><td colspan="5" class="clinic-empty">等待診間排程資料</td></tr>';
+    renderQueue("#clinic-queue", [], 7, null, "等待診間排程資料");
+    renderQueue("#er-queue", [], 6, null, "等待急救排程資料");
+    renderQueue("#or-queue", [], 5, null, "等待手術排程資料");
+    $("#er-shortage").hidden = true;
     return;
   }
-  const { rooms, queue } = schedule;
-  connection.textContent = `共用候診 ${queue.length} 人`;
+  const { rooms, queues, er_shortage: shortage } = schedule;
+  connection.textContent = `一般 ${queues.general.length}・急救 ${queues.er.length}・手術 ${queues.or.length}`;
   connection.classList.remove("warn");
+  $("#er-shortage").hidden = !shortage;
   $("#clinic-rooms").innerHTML = rooms.map(room => {
     const [doctor] = clinicStages[room.doctor_stage] || ["等候轉運"];
     const [, stage] = clinicStages[room.stage] || ["", patientStatus[room.stage] || "" ];
@@ -153,13 +166,26 @@ function clinicMarkup(schedule) {
       </dl>
     </article>`;
   }).join("");
-  $("#clinic-queue").innerHTML = queue.map(entry => `<tr data-clinic-patient="${escapeHtml(entry.patient)}">
-      <td>${entry.rank}</td><th scope="row">${escapeHtml(entry.patient)}</th>
+  const projected = entry => entry.projected_room ? pill(entry.projected_room, "warn") : "—";
+  renderQueue("#clinic-queue", queues.general, 7, entry => `
       <td class="${entry.level <= 2 ? "clinic-priority" : ""}">第 ${entry.level} 級</td>
+      <td>${entry.effective_priority}</td><td>${entry.aging_boost ? `↑ ${entry.aging_boost} 級` : "—"}</td>
       <td>${formatDuration(entry.wait_seconds)}</td>
       <td>${entry.hold ? `<span class="muted">${escapeHtml(clinicHolds[entry.hold])}</span>` :
-        entry.projected_room ? pill(entry.projected_room, "warn") : "—"}</td>
-    </tr>`).join("") || '<tr><td colspan="5" class="clinic-empty">目前沒有候診病患</td></tr>';
+        projected(entry)}</td>`, "目前沒有一般候診病患");
+  renderQueue("#er-queue", queues.er, 6, entry => `
+      <td class="clinic-priority">第 ${entry.level} 級</td><td>${formatDuration(entry.wait_seconds)}</td>
+      <td>${entry.hold ? clinicHolds[entry.hold] : erTransfer[entry.transport_state] || "等待轉送安排"}</td>
+      <td>${projected(entry)}</td>`, "目前沒有等待急救的病患");
+  renderQueue("#or-queue", queues.or, 5, entry => `
+      <td>${surgeryUrgency[entry.surgery_urgency]}</td><td>${formatDuration(entry.wait_seconds)}</td>
+      <td>${entry.hold ? clinicHolds[entry.hold] : orResource[entry.resource_state]}</td>`, "目前沒有等待手術的病患");
+}
+
+function renderQueue(selector, queue, columns, details, empty) {
+  $(selector).innerHTML = queue.map(entry => `<tr data-clinic-patient="${escapeHtml(entry.patient)}">
+    <td>${entry.rank}</td><th scope="row">${escapeHtml(entry.patient)}</th>${details(entry)}</tr>`).join("") ||
+    `<tr><td colspan="${columns}" class="clinic-empty">${empty}</td></tr>`;
 }
 
 function scheduleMarkup(state) {
@@ -167,7 +193,8 @@ function scheduleMarkup(state) {
   const ready = tasks.filter(task => task.status === "queued");
   const assigned = tasks.filter(task => task.status !== "queued");
   const beds = state.observation_queue;
-  const roomQueue = state.clinic_schedule?.queue ?? [];
+  const queues = state.clinic_schedule?.queues;
+  const roomQueue = queues ? [...queues.general, ...queues.er, ...queues.or] : [];
   function group(id, name, items, empty) {
     return `<section id="${id}" class="task-group"><h3>${name}<span>${items.length}</span></h3>
       ${items.join("") || `<p class="muted">${empty}</p>`}</section>`;
@@ -180,7 +207,7 @@ function scheduleMarkup(state) {
         `<p class="resource-wait">${t.patient} <span>等待推床 · ${t.destination}</span></p>`),
       ...beds.map(p => `<p class="resource-wait">${escapeHtml(p.patient)} <span>${patientStatus[p.status]}</span></p>`),
       ...roomQueue.map(p => `<p class="resource-wait">${escapeHtml(p.patient)} <span>${escapeHtml(
-        p.hold ? clinicHolds[p.hold] : p.projected_room ? `預計 ${p.projected_room}` : "等待診間")}</span></p>`),
+        p.hold ? clinicHolds[p.hold] : p.projected_room ? `預計 ${p.projected_room}` : "等待診療資源")}</span></p>`),
     ], "目前沒有等待診間或病床的案件");
 
   $("#events").innerHTML = state.events.map(event => {
@@ -244,10 +271,10 @@ function performanceRows(state) {
   return [
     ["系統生成", state.attendance.system_generated], ["手機掛號", state.attendance.phone_registered],
     ["完成診療人數", perf.visits_done], ["完成病患數", stats.completed],
-    ["平均候診時間", average(stats.wait_ms, stats.wait_count)], ["最大候診時間", seconds(perf.max_wait_ms)],
+    ["一般候診平均時間", average(stats.wait_ms, stats.wait_count)], ["一般候診最長時間", seconds(perf.max_wait_ms)],
     ...perf.levels.map((level, i) => [`第 ${i + 1} 級平均候診`, average(level.wait_ms, level.count)]),
     ["緊急求助平均回應", average(stats.response_ms, stats.response_count)], ["最大回應時間", seconds(perf.max_response_ms)],
-    ["急救轉送平均等待", average(perf.transfer_wait_ms, perf.transfer_count)],
+    ["急救床預留至接人", average(perf.transfer_wait_ms, perf.transfer_count)],
     ["搶占次數", stats.preempted], ["暫停任務數", state.tasks.filter(task => task.status === "suspended").length],
     ["恢復任務數", perf.resumed], ["逾時改派次數", stats.reassigned],
     ["真實經過時間", seconds(perf.elapsed_ms)], ["模擬經過時間", seconds(state.simulation.clock_ms)],
@@ -333,6 +360,11 @@ function updateSimulation(state) {
       configKey = key;
       for (const name of ["seed", "initial", "interval", "speed"])
         controls.elements[name].value = sim[name];
+    }
+    if (agingInterval !== sim.aging_interval) {
+      agingInterval = sim.aging_interval;
+      controls.elements.aging_interval.value = agingInterval;
+      $("#aging-summary").textContent = `每 ${agingInterval} 個模擬秒提升一級，最高優先權 2。`;
     }
   }
   for (const button of $$("button", controls)) {

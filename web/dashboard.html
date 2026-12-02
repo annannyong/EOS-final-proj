@@ -70,16 +70,42 @@
       </div>
       <div id="clinic-rooms" class="clinic-rooms"></div>
       <div class="panel-heading clinic-queue-heading">
-        <h3 id="clinic-queue-title">共用候診優先佇列</h3>
-        <p class="muted">預計診間會即時調整，叫號後才正式分配。</p>
+        <h3 id="clinic-queue-title">一般診間候診佇列</h3>
+        <p id="aging-summary" class="muted"></p>
       </div>
       <div class="clinic-table-scroll" tabindex="0" role="region" aria-labelledby="clinic-queue-title">
         <table class="clinic-table" aria-labelledby="clinic-queue-title">
           <thead><tr>
             <th scope="col">順位</th><th scope="col">病患</th><th scope="col">檢傷等級</th>
-            <th scope="col">等待時間</th><th scope="col">預計診間</th>
+            <th scope="col">動態優先權</th><th scope="col">Aging 提升</th>
+            <th scope="col">本次候診</th><th scope="col">預計診間</th>
           </tr></thead>
-          <tbody id="clinic-queue"><tr><td colspan="5">等待同步</td></tr></tbody>
+          <tbody id="clinic-queue"><tr><td colspan="7">等待同步</td></tr></tbody>
+        </table>
+      </div>
+      <div class="panel-heading clinic-queue-heading">
+        <h3 id="er-queue-title">急救等待佇列</h3>
+        <span id="er-shortage" class="pill alert" role="status" hidden>急救床滿載・等待急救資源</span>
+      </div>
+      <div class="clinic-table-scroll" tabindex="0" role="region" aria-labelledby="er-queue-title">
+        <table class="clinic-table" aria-labelledby="er-queue-title">
+          <thead><tr>
+            <th scope="col">順位</th><th scope="col">病患</th><th scope="col">危急程度</th>
+            <th scope="col">急救資源等待</th><th scope="col">緊急轉送狀態</th><th scope="col">預計急救床</th>
+          </tr></thead>
+          <tbody id="er-queue"><tr><td colspan="6">等待同步</td></tr></tbody>
+        </table>
+      </div>
+      <div class="panel-heading clinic-queue-heading">
+        <h3 id="or-queue-title">手術等待佇列</h3>
+      </div>
+      <div class="clinic-table-scroll" tabindex="0" role="region" aria-labelledby="or-queue-title">
+        <table class="clinic-table" aria-labelledby="or-queue-title">
+          <thead><tr>
+            <th scope="col">順位</th><th scope="col">病患</th><th scope="col">手術緊急程度</th>
+            <th scope="col">手術資源等待</th><th scope="col">手術室狀態</th>
+          </tr></thead>
+          <tbody id="or-queue"><tr><td colspan="5">等待同步</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -128,6 +154,8 @@
           <button name="action" value="configure" class="secondary">套用間隔／速度</button>
           <button name="action" value="reset" class="secondary">重設模擬場景</button>
         </div>
+        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
+        <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
         <div class="buttons sim-incidents">
           <button name="event" value="ambulance" class="secondary">救護車抵達</button>
           <button name="event" value="surge" class="secondary">同時求助與搶占</button>

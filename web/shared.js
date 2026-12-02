@@ -111,3 +111,4 @@ export function stream(view, onUpdate, getRole = () => "", onTransport = () => {
   }
   return { start, refresh };
 }
+export const surgeryUrgency = { 1: "立即", 2: "緊急", 3: "可等候" };
