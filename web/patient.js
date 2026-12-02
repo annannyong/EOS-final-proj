@@ -46,12 +46,12 @@ function render(state) {
     lastMarkup = "";
     return;
   }
-  const { patient, task, transport } = state;
+  const { patient, task, transport, queue } = state;
   if (patient) waiting = { live: patient.waiting_clock, seconds: patient.wait_seconds, sample: performance.now() };
   else waiting = undefined;
   const liveTask = task && task.status !== "done";
   const status = patient?.status === "bed_reserved" && transport?.status === "en_route"
-    ? "護理師前往中" : patientStatus[patient?.status];
+    ? "護理師前往中" : patientStatus[patient?.emergency_state || patient?.status];
   const markup = patient ? `
     <section class="panel stack">
       <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(status)}${patient.needs_bed && ["waiting", "triaging", "called", "consulting", "wait_bed", "bed_reserved"].includes(patient.status)
@@ -61,7 +61,10 @@ function render(state) {
         <div><dt>${["bed_reserved", "moving_bed", "bed"].includes(patient.status) ? "目的床號" : "要去的位置"}</dt><dd>${locationName(patient.destination || (patient.status === "bed" ? patient.location : null))}</dd></div>
         <div><dt>等待時間</dt><dd id="waiting-time"></dd></div>
         <div><dt>檢傷級別</dt><dd>${patient.level && !["triage", "triaging"].includes(patient.status) ? `第 ${patient.level} 級` : "尚未完成檢傷"}</dd></div>
+        ${queue ? `<div><dt>候診順位</dt><dd>第 ${queue.rank} 位${queue.projected_room ? `・預計 ${locationName(queue.projected_room)}` : ""}</dd></div>` : ""}
       </dl>
+      ${transport?.destination && !["bed_reserved", "moving_bed"].includes(patient.status) ?
+        `<p class="call">轉送目的地 ${locationName(transport.destination)}・${patientStatus[patient.status]}</p>` : ""}
       ${patient.status === "called" ? `<p class="call">請至${locationName(patient.destination)}，由醫師確認開始看診。</p>` : ""}
       ${patient.status === "triage" ? '<p class="muted">請在目前位置等候護理師檢傷。</p>' : ""}
       ${patient.status === "waiting" ? '<p class="muted">請留意診間叫號。</p>' : ""}

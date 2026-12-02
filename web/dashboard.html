@@ -39,14 +39,14 @@
             <section class="room zone-r1 exam" data-location="R1"><h3>診療室 1</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
             <section class="room zone-r2 exam" data-location="R2"><h3>診療室 2</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
             <section class="room zone-r3 exam" data-location="R3"><h3>診療室 3</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
-            <section class="room zone-er exam" data-location="ER"><h3>急救室</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
-            <section class="room zone-entry"><h3>掛號區</h3><div class="counter" aria-hidden="true"></div><span class="entry-label">急診入口</span><span class="exit-label">離院出口</span></section>
-            <section class="room zone-triage" data-location="TRIAGE"><h3>檢傷區</h3><div class="room-info"></div><div class="counter" aria-hidden="true"></div></section>
+            <section class="room zone-er exam" data-location="ER"><h3>急救室</h3><div class="room-info"></div><div id="er-slots" class="care-slots"></div></section>
+            <section class="room zone-entry"><h3>自助報到區</h3><a class="self-check-in" href="/patient">手機掛號 ↗</a><span class="entry-label">急診入口</span><span class="exit-label">離院出口</span></section>
+            <section class="room zone-triage" data-location="TRIAGE"><h3>檢傷區</h3><div class="room-info"></div><div id="triage-slots" class="care-slots"></div></section>
             <section class="room zone-station" data-location="NS"><h3>護理站</h3><div class="room-info"></div><div class="counter" aria-hidden="true"></div></section>
             <section class="room zone-parking"><h3>推床停放區</h3><div id="parking-slots"></div></section>
             <section class="room zone-beds"><h3>觀察病床</h3><div id="beds" class="beds"></div></section>
             <section class="room zone-support"><h3>支援待命區</h3></section>
-            <section class="room zone-or" data-location="OR"><h3>手術室</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
+            <section class="room zone-or" data-location="OR"><h3>手術室 OR01</h3><div class="room-info"></div></section>
             <div id="people" class="people" aria-hidden="true"></div>
           </div>
         </div>
@@ -83,6 +83,20 @@
         </table>
       </div>
     </section>
+    <section id="emergencies" class="panel operations" aria-labelledby="emergency-title">
+      <div class="panel-heading"><h2 id="emergency-title">緊急事件監控</h2><span id="emergency-tally" class="pill"></span></div>
+      <div id="emergency-reports" class="operation-list"></div>
+    </section>
+    <div class="monitor-grid">
+      <section class="panel operations" aria-labelledby="ancillary-title">
+        <div class="panel-heading"><h2 id="ancillary-title">檢傷站與留觀床排程</h2></div>
+        <div id="ancillary-schedule" class="operation-list"></div>
+      </section>
+      <section class="panel operations" aria-labelledby="suspended-title">
+        <div class="panel-heading"><h2 id="suspended-title">暫停任務佇列</h2></div>
+        <div id="suspended-tasks" class="operation-list"></div>
+      </section>
+    </div>
     <section id="simulation" class="panel simulation" aria-labelledby="simulation-title" hidden>
       <div class="panel-heading"><h2 id="simulation-title">自動模擬</h2><span class="pill" id="simulation-status"></span></div>
       <form id="simulation-login" class="simulation-form" hidden>
@@ -90,10 +104,23 @@
         <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
         <button>登入啟用控制</button>
       </form>
+      <form id="resource-controls" class="simulation-form" hidden>
+        <label>護理師<input name="nurses" type="number" min="3" max="7" required></label>
+        <label>一般診療醫師<input name="doctors" type="number" min="1" max="3" required></label>
+        <label>急救床與醫師<input name="er" type="number" min="1" max="2" required></label>
+        <label>檢傷站<input name="triage" type="number" min="1" max="2" required></label>
+        <label>留觀病床<input name="beds" type="number" min="4" max="10" required></label>
+        <label>移動推床<input name="trolleys" type="number" min="1" max="3" required></label>
+        <button>套用資源配置</button>
+      </form>
+      <form id="emergency-controls" class="simulation-form" hidden>
+        <label>指定病患<select name="patient" required></select></label>
+        <button class="secondary">觸發緊急求助</button>
+      </form>
       <form id="simulation-controls" class="simulation-form" hidden>
         <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
-        <label>初始病患<input name="initial" type="number" min="10" max="15" value="12" required></label>
-        <label>到院間隔（秒）<input name="interval" type="number" min="2" max="120" value="8" required></label>
+        <label>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>
+        <label>到院間隔（秒）<input name="interval" type="number" min="2" max="30" value="8" required></label>
         <label>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
         <div class="buttons form-actions">
           <button name="action" value="start">開始</button>
@@ -107,12 +134,21 @@
           <button name="event" value="timeout" class="secondary">接單逾時</button>
           <button name="event" value="beds" class="secondary">床位壓力</button>
         </div>
+        <div class="buttons sim-incidents">
+          <button name="event" value="routine" class="secondary">A・正常運作</button>
+          <button name="event" value="critical" class="secondary">B・自行到院危急</button>
+          <button name="event" value="rescue_preempt" class="secondary">C・手機求助與搶占</button>
+          <button name="event" value="mass" class="secondary">D・多重危急事件</button>
+          <button name="event" value="operation" class="secondary">E・急救至術後留觀</button>
+          <button name="event" value="scarce" class="secondary">F・資源不足</button>
+          <button name="event" value="protected" class="secondary">G・不可搶占</button>
+        </div>
         <p id="simulation-feedback" role="status" class="simulation-feedback" hidden></p>
       </form>
     </section>
     <div class="monitor-grid">
       <section class="panel monitor" aria-labelledby="resource-title">
-        <div class="panel-heading"><h2 id="resource-title">資源與績效</h2></div>
+        <div class="panel-heading"><h2 id="resource-title">資源與績效</h2><button id="export-metrics" type="button" class="secondary" disabled>匯出 CSV</button></div>
         <div id="resources" class="resource-list"></div>
         <dl id="statistics" class="statistics"></dl>
       </section>

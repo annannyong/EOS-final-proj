@@ -289,7 +289,7 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .clinic-patient div { display: grid; line-height: 1.3; }
 .clinic-patient strong { font-size: 1.28rem; font-variant-numeric: tabular-nums; }
 .clinic-stage { color: #c5dee9; font-size: .76rem; }
-.clinic-room-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0; }
+.clinic-room-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin: 0; }
 .clinic-room-details dt { color: var(--muted); font-size: .72rem; }
 .clinic-room-details dd { margin: 2px 0 0; font-size: .94rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .clinic-room-details div:last-child dd { color: var(--amber); }
@@ -310,3 +310,19 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 @media (max-width: 530px) {
   .clinic-rooms { grid-template-columns: minmax(0, 1fr); }
 }
+
+.operations { margin-top: 15px; min-width: 0; }
+.operation-list { padding: 0 14px 14px; display: grid; gap: 9px; max-height: 31rem; overflow: auto; }
+.operation-card { padding: 10px 12px; background: var(--interior); border: 1px solid var(--line); border-radius: 8px; }
+.operation-card.live { border-left: 3px solid var(--red); }
+.operation-card h3 { font-size: .86rem; }
+.operation-card p { margin-top: 3px; color: var(--muted); font-size: .78rem; }
+.rescue-timeline { padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 5px; list-style: none; }
+.rescue-timeline li { padding: 2px 6px; border-radius: 4px; background: #253e4a; font-size: .7rem; }
+.rescue-timeline time { color: var(--muted); }
+.care-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 4px; margin-top: auto; }
+.care-slots div { display: grid; min-width: 0; padding: 5px; border: 1px solid #647a8d; border-radius: 4px; background: #213645; text-align: center; font-size: .68rem; }
+.care-slots div.reserved, .care-slots div.resuscitating { border-color: var(--red); background: #572f42; }
+.care-slots div.disabled, .bed.disabled, #parking-slots .disabled { opacity: .42; }
+.self-check-in { display: block; margin: 16px 0; width: max-content; padding: 3px 6px; background: #152f3b; border-radius: 4px; font-size: .73rem; }
+.actor.critical b { color: #ffc0c0; border-color: #ed637e; }

@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define LINE_SIZE 1024
-#define REPLY_SIZE 524288
+#define REPLY_SIZE 1048576
 
 enum event_type { NETWORK, BELL, DEMO_BELL, TIMER };
 

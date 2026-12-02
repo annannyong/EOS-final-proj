@@ -22,7 +22,7 @@ def main():
             controls = dashboard.locator("#simulation-controls")
             expect(controls).to_be_visible()
             controls.get_by_label("初始病患").fill("10")
-            controls.get_by_label("到院間隔（秒）").fill("120")
+            controls.get_by_label("到院間隔（秒）").fill("30")
             controls.get_by_label("模擬速度").select_option("1")
             controls.get_by_role("button", name="開始", exact=True).click()
             expect(dashboard.locator("#simulation-status")).to_contain_text("執行中")

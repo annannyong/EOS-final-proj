@@ -20,13 +20,15 @@ CORE_KEY = os.getenv("ER_CORE_KEY", "")
 DEMO = os.getenv("ER_DEMO") == "1"
 STAFF_USER = os.getenv("ER_STAFF_USER", "er")
 STAFF_PASSWORD = os.getenv("ER_STAFF_PASSWORD", "er-demo" if DEMO else "")
-NURSES = {f"N{i:02}" for i in range(1, 6)}
+NURSES = {f"N{i:02}" for i in range(1, 8)}
 DOCTORS = {f"D{i:02}" for i in range(1, 4)}
 SPECIALISTS = {f"D{i:02}" for i in range(4, 7)}
-VISIT_ROLES = DOCTORS | {"D04"}
+VISIT_ROLES = DOCTORS | SPECIALISTS
 ROLES = NURSES | DOCTORS | SPECIALISTS
 ERRORS = {
     "invalid": "資料格式不正確。",
+    "resource_busy": "無法停用正在使用或已預留的資源。",
+    "protected_required": "請等護理師開始推送病患，或急救／手術支援就緒，再觸發此情境。",
     "capacity": "目前已達展示容量上限。",
     "not_found": "找不到這筆案件或任務。",
     "closed": "案件已結束。",
@@ -38,7 +40,7 @@ ERRORS = {
 
 
 async def exchange(*parts):
-    reader, writer = await asyncio.open_connection(HOST, PORT, limit=524288)
+    reader, writer = await asyncio.open_connection(HOST, PORT, limit=1048576)
     try:
         fields = (CORE_KEY, *parts) if CORE_KEY else parts
         writer.write(("\t".join(map(str, fields)) + "\n").encode())
@@ -124,6 +126,7 @@ class TaskAction(RoleAction):
     patient: int = Field(default=0, ge=0)
     level: int = Field(default=0, ge=0, le=5)
     needs_bed: bool = False
+    needs_er: bool = False
 
 
 class TriageStart(RoleAction):
@@ -132,7 +135,7 @@ class TriageStart(RoleAction):
 
 class Visit(RoleAction):
     action: Literal["start", "finish", "takeover"]
-    outcome: Literal["leave", "bed"] = "leave"
+    outcome: Literal["leave", "bed", "resume", "surgery"] = "leave"
 
 
 class Demo(BaseModel):
@@ -142,10 +145,20 @@ class Demo(BaseModel):
 class Simulation(BaseModel):
     action: Literal["reset", "start", "pause", "configure", "event"]
     seed: int = Field(default=42, ge=1, le=2147483647)
-    initial: int = Field(default=12, ge=10, le=15)
-    interval: int = Field(default=8, ge=2, le=120)
+    initial: int = Field(default=15, ge=5, le=30)
+    interval: int = Field(default=8, ge=2, le=30)
     speed: int = Field(default=1, ge=1, le=4)
-    event: Literal["ambulance", "surge", "timeout", "beds"] | None = None
+    event: Literal["ambulance", "surge", "timeout", "beds", "routine", "critical",
+                   "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
+
+
+class Resources(BaseModel):
+    nurses: int = Field(ge=3, le=7)
+    doctors: int = Field(ge=1, le=3)
+    er: int = Field(ge=1, le=2)
+    triage: int = Field(ge=1, le=2)
+    beds: int = Field(ge=4, le=10)
+    trolleys: int = Field(ge=1, le=3)
 
 
 def require_staff(session, role=None, allowed=ROLES):
@@ -192,17 +205,22 @@ def project(state, view, session, role=None):
     meta["instance"] = state["instance"]
     meta["revision"] = state["revision"]
     meta["scene"] = state["scene"]
+    if view == "staff" and meta["authenticated"]:
+        meta["roles"] = sorted(member["id"] for member in state["staff"] if member["status"] != "disabled")
     if view == "patient":
         patient = owned_patient(state, session)
         cases = [t for t in state["tasks"] if patient and t["patient_id"] == patient["id"]]
         task = max((t for t in cases if t["kind"] in {"aid", "site"}),
                    key=lambda t: (t["status"] != "done", t["id"]), default=None)
-        transport = next((t for t in cases if t["kind"] == "transport" and t["status"] != "done"), None)
+        transport = next((t for t in cases if t["kind"] == "transport" and t["status"] not in {"done", "returning"}), None)
         return {**meta, "patient": public_patient(patient, True) if patient else None,
-                "task": task, "transport": transport}
+                "task": task, "transport": transport,
+                "queue": next((entry for entry in state.get("clinic_schedule", {}).get("queue", [])
+                               if patient and entry["patient_id"] == patient["id"]), None)}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
-                  "simulation", "attendance", "statistics")
+                  "simulation", "attendance", "statistics", "capacity", "emergencies",
+                  "triage_stations", "observation_queue", "performance")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
@@ -225,8 +243,11 @@ def project(state, view, session, role=None):
         "triage": [public_patient(p, True) for p in state["patients"]
                    if can_triage and p["status"] == "triage"],
         "nearby": [public_patient(p) for p in state["patients"]
-                   if site and p["location"] == site["location"] and p["status"] not in {"discharged", "moving_bed"}],
-        "beds": [public_patient(p) for p in state["patients"] if p["status"] == "bed"],
+                   if site and p["location"] == site["location"] and p["status"] not in {"discharged", "moving_bed", "moving_er", "moving_or", "moving_room"}],
+        "beds": [public_patient(p) for p in state["patients"] if p["status"] in {"bed", "recovery"}],
+        "suspended": [task for task in state["tasks"] if task["suspended_nurse"] and
+                      f'N{task["suspended_nurse"]:02}' == role and
+                      task["status"] in {"suspended", "parking_cart", "resuming"}],
     }
 
 
@@ -333,7 +354,7 @@ async def task_action(task_id: int, body: TaskAction, request: Request):
     require_staff(request.session, body.role, NURSES)
     value = body.patient if body.action == "link" else body.level
     return await core("TASK", body.role, task_id, body.lease,
-                      body.action, value, int(body.needs_bed), body.instance)
+                      body.action, value, int(body.needs_bed), body.instance, int(body.needs_er))
 
 
 @app.post("/api/staff/triage/{patient_id}/start")
@@ -374,6 +395,20 @@ async def control_simulation(body: Simulation, request: Request):
             raise HTTPException(422, "請選擇要觸發的事件。")
         return await core("SIM", "event", body.event)
     return await core("SIM", body.action)
+
+
+@app.post("/api/demo/resources")
+async def set_resources(body: Resources, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("RESOURCES", body.nurses, body.doctors, body.er, body.triage, body.beds, body.trolleys)
+
+
+@app.post("/api/demo/emergency/{patient_id}")
+async def dashboard_emergency(patient_id: int, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("EMERGENCY", patient_id)
 
 
 @app.post("/api/demo/bell")

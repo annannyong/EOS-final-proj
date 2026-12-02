@@ -31,7 +31,7 @@ def main():
             dashboard.get_by_role("link", name="診間排程").click()
             section = dashboard.get_by_role("region", name="即時診間排程")
             expect(section.get_by_role("heading", name="共用候診優先佇列")).to_be_in_viewport()
-            expect(section.locator("[data-clinic-room]")).to_have_count(4)
+            expect(section.locator("[data-clinic-room]")).to_have_count(6)
 
             def action(task, step, **fields):
                 return post(client, f'/api/staff/task/{task["id"]}', role=task["nurse"],
@@ -70,10 +70,10 @@ def main():
             expect(queue.locator(f'[data-clinic-patient="{lower["code"]}"]')).to_contain_text("緊急評估・暫緩叫號")
             action(task, "accept")
             action(task, "arrive")
-            action(task, "complete", level=1)
+            action(task, "complete", level=2)
             phone.dispose()
             expect(ranked).to_have_text([lower["code"], higher["code"], last["code"]])
-            expect(queue.locator("tr").first).to_contain_text("第 1 級")
+            expect(queue.locator("tr").first).to_contain_text("第 2 級")
             expect(queue.locator("tr").first).to_contain_text("R2")
             if os.getenv("ER_SCHEDULE_SCREENSHOT"):
                 section.screenshot(path=os.environ["ER_SCHEDULE_SCREENSHOT"])

@@ -45,9 +45,10 @@ def register(browser):
 
 def check_manual_routes(browser, page, nurse):
     demo_control(nurse, "載入 P08 看診與求助")
+    nurse.locator("#role").select_option("N06")
     patient = claim_patient(browser, "P08")
     patient.get_by_role("button", name="緊急求助").click()
-    actor = page.locator('[data-nurse="N03"]')
+    actor = page.locator('[data-nurse="N06"]')
     expect(actor).to_have_attribute("data-stage", "assigned")
     nurse.get_by_role("button", name="接單並出發").click()
     expect(actor).to_have_class(WALKING)
@@ -58,7 +59,7 @@ def check_manual_routes(browser, page, nurse):
 
     reduced = browser.new_page(reduced_motion="reduce")
     reduced.goto(BASE + "/dashboard")
-    reduced_nurse = reduced.locator('[data-nurse="N03"]')
+    reduced_nurse = reduced.locator('[data-nurse="N06"]')
     expect(reduced_nurse).to_have_attribute("data-stage", "at_door")
     assert not reduced_nurse.evaluate("actor => actor.classList.contains('walking')")
     expect(reduced.locator("#tasks")).to_contain_text("等待醫護確認抵達")
@@ -74,7 +75,7 @@ def check_manual_routes(browser, page, nurse):
     expect(page.locator("#transport")).to_have_text("WebSocket 重連中")
     expect(page.locator("#transport")).to_have_text("WebSocket 已連線", timeout=4000)
     expect(actor).to_have_class(WALKING)
-    follow(page, '[data-nurse="N03"]')
+    follow(page, '[data-nurse="N06"]')
     expect(actor).to_have_attribute("data-stage", "at_door", timeout=7500)
     assert monotonic() - started < 7.4
     path = page.evaluate("window.routeSamples")
@@ -85,7 +86,7 @@ def check_manual_routes(browser, page, nurse):
     nurse.get_by_role("button", name="已抵達").click()
     expect(actor).to_have_attribute("data-stage", "arrived")
     expect(patient.get_by_text("醫護已抵達，正在評估")).to_be_visible()
-    page.wait_for_function('parseFloat(document.querySelector("[data-nurse=N03]").style.top) < 42')
+    page.wait_for_function('parseFloat(document.querySelector("[data-nurse=N06]").style.top) < 42')
     nurse.get_by_role("button", name="完成評估").click()
 
     demo_control(nurse, "載入 P07 一般看診")
@@ -130,7 +131,7 @@ def check_simulation(browser, page, nurse):
     expect(page.locator(".actor.simulated")).to_have_count(10)
     form.get_by_role("button", name="同時求助與搶占").click()
     expect(page.locator("#ready-queue")).to_contain_text("等待護理人力")
-    expect(page.locator("#events")).to_contain_text("退回隊列")
+    expect(page.locator("#events")).to_contain_text("暫停")
     expect(page.locator("#statistics")).to_contain_text("搶占次數")
     expect(page.locator("#timeline [data-timeline-task]").first).to_be_visible()
 
@@ -138,16 +139,17 @@ def check_simulation(browser, page, nurse):
     expect(page.locator("#task-count")).to_have_text("0")
     form.get_by_role("button", name="救護車抵達").click()
     expect(page.locator("#events")).to_contain_text("救護車抵達")
+    form.get_by_role("button", name="B・自行到院危急").click()
     form.get_by_role("button", name="開始", exact=True).click()
     expect(page.locator("#simulation-status")).to_contain_text("執行中")
     support = page.locator('[data-doctor="D04"]')
     expect(support).to_have_class(WALKING, timeout=10000)
     follow(page, '[data-doctor="D04"]')
     expect(support).not_to_have_class(WALKING, timeout=6000)
-    assert coordinates(support) == [88, 27]
+    assert coordinates(support) == [83.5, 23]
     crossing = [(x, y) for x, y in page.evaluate("window.routeSamples") if 42 < y < 56]
     assert len(crossing) >= 4 and all(isclose(x, 88, abs_tol=.1) for x, _ in crossing), crossing
-    expect(page.locator('[data-location="ER"]')).to_contain_text("D04")
+    expect(page.locator('[data-clinic-room="ER01"]')).to_contain_text("D04")
     expect(page.locator("#resources")).to_contain_text("醫師")
     if os.getenv("ER_SCREENSHOT"):
         form.get_by_role("button", name="同時求助與搶占").click()
