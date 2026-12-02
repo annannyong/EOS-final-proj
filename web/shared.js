@@ -2,16 +2,22 @@ export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export const locationName = (code) => ({
   A: "候診區 A", R1: "診療室 1", R2: "診療室 2", R3: "診療室 3",
-  ER: "急救室", OR: "手術室", NS: "護理站"
+  ER: "急救室", OR: "手術室", NS: "護理站", TRIAGE: "檢傷區", PARK: "推床停放區"
 })[code] || code || "—";
 export const patientStatus = {
   triage: "等待檢傷", waiting: "候診中", called: "已叫號", consulting: "看診中",
-  wait_bed: "等待病床", bed: "留床觀察", discharged: "已離院"
+  wait_bed: "等待床位", bed: "已入住", discharged: "已離院",
+  triaging: "檢傷中", bed_reserved: "床位已預留", moving_bed: "移動中"
 };
 export const taskStatus = {
-  queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", done: "已完成"
+  queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", picked_up: "移動中", returning: "歸還推床", done: "已完成"
 };
-export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位" };
+export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位", triage: "檢傷", transport: "推床" };
+export const urgentKind = kind => kind === "aid" || kind === "site";
+export const transportPhase = {
+  fetch_cart: "前往取床", to_patient: "推空床接人", awaiting_pickup: "等待確認接人",
+  to_bed: "推床移動中", awaiting_delivery: "床旁等待送達確認", returning: "歸還空床"
+};
 export const roleName = (role) => role.startsWith("N") ? "護理師" :
   Number(role.slice(1)) <= 3 ? "診療醫師" : "支援專科醫師";
 export const pill = (text, tone = "") => `<span class="pill ${tone}">${escapeHtml(text)}</span>`;

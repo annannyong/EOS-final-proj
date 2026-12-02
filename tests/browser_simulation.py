@@ -100,6 +100,7 @@ def check_manual_routes(browser, page, nurse):
     }""", arg=origin)
     nurse.locator("#role").select_option("N01")
     nurse.get_by_text("P07｜候診區 A").click()
+    nurse.get_by_role("button", name="開始檢傷").click()
     nurse.get_by_role("button", name="完成檢傷").click()
     expect(registered.get_by_text("請至診療室 2", exact=False)).to_be_visible()
     expect(visitor).to_have_attribute("data-stage", "called")

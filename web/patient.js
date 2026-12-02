@@ -46,16 +46,19 @@ function render(state) {
     lastMarkup = "";
     return;
   }
-  const { patient, task } = state;
+  const { patient, task, transport } = state;
   if (patient) waiting = { live: patient.waiting_clock, seconds: patient.wait_seconds, sample: performance.now() };
   else waiting = undefined;
   const liveTask = task && task.status !== "done";
+  const status = patient?.status === "bed_reserved" && transport?.status === "en_route"
+    ? "護理師前往中" : patientStatus[patient?.status];
   const markup = patient ? `
     <section class="panel stack">
-      <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(patientStatus[patient.status])}</div>
+      <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(status)}${patient.needs_bed && ["waiting", "triaging", "called", "consulting", "wait_bed", "bed_reserved"].includes(patient.status)
+        ? pill("需床", "warn") : ""}</div>
       <dl class="case-details">
         <div><dt>目前位置</dt><dd>${patient.status === "discharged" ? "已離院" : locationName(patient.location)}</dd></div>
-        <div><dt>要去的位置</dt><dd>${locationName(patient.destination)}</dd></div>
+        <div><dt>${["bed_reserved", "moving_bed", "bed"].includes(patient.status) ? "目的床號" : "要去的位置"}</dt><dd>${locationName(patient.destination || (patient.status === "bed" ? patient.location : null))}</dd></div>
         <div><dt>等待時間</dt><dd id="waiting-time"></dd></div>
         <div><dt>檢傷級別</dt><dd>${patient.level ? `第 ${patient.level} 級` : "尚未檢傷"}</dd></div>
       </dl>
@@ -63,6 +66,9 @@ function render(state) {
       ${patient.status === "triage" ? '<p class="muted">請在目前位置等候護理師檢傷。</p>' : ""}
       ${patient.status === "waiting" ? '<p class="muted">請留意診間叫號。</p>' : ""}
       ${patient.status === "wait_bed" ? '<p class="muted">請在目前位置等候床位。</p>' : ""}
+      ${patient.status === "bed_reserved" ? `<p class="call">床位已預留${transport?.waiting_for_trolley
+        ? "，等待推床。" : transport?.nurse ? `，由 ${transport.nurse} 接送。` : "，等待護理師派工。"}</p>` : ""}
+      ${patient.status === "moving_bed" ? '<p class="call">移動中，入住由護理師確認。</p>' : ""}
       ${patient.status === "discharged" ? '<button data-action="new" class="secondary">開始新掛號</button>' :
         liveTask ? '<button data-action="progress" class="secondary">查看求助進度</button>' :
           '<button data-action="help" class="danger">緊急求助</button>'}

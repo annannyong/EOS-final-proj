@@ -1,12 +1,12 @@
 import {
-  $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream, taskStatus,
+  $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream, taskStatus, transportPhase, urgentKind,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
 
 const floor = createFloor();
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
-const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "自動", scenario: "情境" };
+const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "自動", scenario: "情境", staff: "人工" };
 const eventNames = {
   gpio: "GPIO", demo: "按鈴", ambulance: "救護車", preempt: "搶占",
   timeout: "逾時", surge: "同時求助", simulation: "模擬", support: "支援", bed_pressure: "床位",
@@ -38,7 +38,9 @@ function roomMarkup(state, byId, alertsAt) {
       const patient = byId.get(resource.patient_id);
       const status = patient?.status === "called"
         ? `${resource.doctor} 已叫號，等待 ${patientCode(patient)} 到達`
-        : patient ? `${resource.doctor} 正在診療 ${patientCode(patient)}` :
+        : patient ? ["wait_bed", "bed_reserved"].includes(patient.status)
+          ? `${patientCode(patient)}｜${patientStatus[patient.status]}`
+          : `${resource.doctor} 正在診療 ${patientCode(patient)}` :
           code.startsWith("R") ? `${resource.doctor}｜可用` : "待命";
       room.classList.toggle("busy", Boolean(patient));
       info.innerHTML = `<p>${status}</p>${alertHtml}`;
@@ -47,25 +49,30 @@ function roomMarkup(state, byId, alertsAt) {
   $("#ambulance-bay").classList.toggle("receiving",
     state.patients.some(p => p.ambulance && p.status === "triage"));
 
-  $("#beds").innerHTML = state.beds.map(({ location, patient_id }) => {
+  $("#parking-slots").innerHTML = state.trolleys.map(cart =>
+    `<span data-parking-slot="${cart.id}" class="${cart.status}">${cart.id}</span>`).join("");
+  $("#beds").innerHTML = state.beds.map(({ location, patient_id, status }) => {
     const patient = byId.get(patient_id);
     const alert = alertsAt(location).length > 0;
-    return `<div class="bed ${patient ? "occupied" : ""} ${alert ? "emergency" : ""}">
-      <strong>${location}</strong><small>${patient ? patientCode(patient) : "可用"}${alert ? "・求助" : ""}</small></div>`;
+    return `<div data-bed="${location}" data-status="${status}" class="bed ${status} ${alert ? "emergency" : ""}">
+      <strong>${location}</strong><small>${patient ? `${status === "occupied" ? "已入住" : "已預留"} · ${patientCode(patient)}` : "可用"}${alert ? "・求助" : ""}</small></div>`;
   }).join("");
 }
 
 function displayStage(task) {
+  if (task.kind === "triage") return "檢傷中";
+  if (task.kind === "transport") return (task.waiting_for_trolley ? "等待推床" :
+    transportPhase[floor.transportStage(task.nurse) || task.phase]) || taskStatus[task.status];
   return task.status === "en_route" && floor.stage(task.nurse) === "at_door"
     ? "等待醫護確認抵達" : taskStatus[task.status];
 }
 
 function taskCard(task) {
   const label = task.source === "simulation" && task.manual ? "手機接管" : sourceNames[task.source];
-  return `<article data-task="${task.id}" class="${task.kind !== "escort" ? "urgent" : ""}">
+  return `<article data-task="${task.id}" class="${urgentKind(task.kind) ? "urgent" : ""}">
       <div class="task-title"><h4>${task.patient ? `${escapeHtml(task.patient)}｜` : ""}${kindName[task.kind]}</h4><small>${label}</small></div>
-      <p>${locationName(task.location)}｜${task.nurse || "等待護理人力"}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
-      <div class="task-stage">${pill(displayStage(task), task.kind !== "escort" ? "alert" : "warn")}</div>
+      <p>${locationName(task.location)}${task.destination ? ` → ${task.destination}` : ""}｜${task.nurse || "等待護理人力"}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
+      <div class="task-stage">${pill(displayStage(task), urgentKind(task.kind) ? "alert" : "warn")}</div>
     </article>`;
 }
 
@@ -83,6 +90,8 @@ function scheduleMarkup(state) {
   $("#tasks").innerHTML = group("ready-queue", "Ready Queue", ready.map(taskCard), "目前沒有等待派工的任務") +
     group("running-tasks", "進行中／待接單", assigned.map(taskCard), "目前沒有已指派的任務") +
     group("waiting-resources", "等待資源", [
+      ...ready.filter(t => t.waiting_for_trolley).map(t =>
+        `<p class="resource-wait">${t.patient} <span>等待推床 · ${t.destination}</span></p>`),
       ...beds.map(p => `<p class="resource-wait">${escapeHtml(p.code)} <span>等待觀察病床</span></p>`),
       ...rooms.map(p => `<p class="resource-wait">${escapeHtml(p.code)} <span>${p.ambulance ? "等待急救室" : "等待診間"}</span></p>`),
     ], "目前沒有等待診間或病床的案件");
@@ -96,9 +105,9 @@ function scheduleMarkup(state) {
 }
 
 function monitoring(state) {
-  const urgent = state.tasks.filter(task => task.kind !== "escort");
+  const urgent = state.tasks.filter(task => urgentKind(task.kind));
   const freeBeds = state.beds.filter(b => !b.patient_id).length;
-  const waiting = state.patients.filter(p => ["triage", "waiting", "called"].includes(p.status)).length;
+  const waiting = state.patients.filter(p => ["triage", "triaging", "waiting", "called"].includes(p.status)).length;
   const busyRooms = state.rooms.filter(room => room.patient_id).length;
   const busyNurses = state.staff.filter(s => s.kind === "nurse" && s.status !== "available").length;
   const busyDoctors = state.staff.filter(s => s.id.startsWith("D") && s.status === "busy").length;
@@ -111,6 +120,7 @@ function monitoring(state) {
     ["醫師", busyDoctors, state.staff.filter(s => s.id.startsWith("D")).length],
     ["護理師", busyNurses, state.staff.filter(s => s.kind === "nurse").length],
     ["觀察病床", state.beds.length - freeBeds, state.beds.length],
+    ["移動式推床", state.trolleys.filter(t => t.status !== "available").length, state.trolleys.length],
   ].map(([name, used, capacity]) => `<div class="resource"><span>${name}</span>
     <meter aria-label="${name}使用率" min="0" max="${capacity}" value="${used}">${used}/${capacity}</meter>
     <strong>${used}/${capacity} <small>${Math.round(100 * used / capacity)}%</small></strong></div>`).join("");
@@ -184,7 +194,7 @@ function render(state) {
   $("#metrics").setAttribute("aria-label", "急診概況");
   floor.update(state);
   const byId = new Map(state.patients.map(p => [p.id, p]));
-  const urgent = state.tasks.filter(task => task.kind !== "escort");
+  const urgent = state.tasks.filter(task => urgentKind(task.kind));
   roomMarkup(state, byId, location => urgent.filter(task => task.location === location));
   monitoring(state);
   scheduleMarkup(state);

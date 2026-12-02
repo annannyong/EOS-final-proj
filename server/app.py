@@ -120,15 +120,14 @@ class RoleAction(BaseModel):
 class TaskAction(RoleAction):
     instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
     lease: int = Field(gt=0)
-    action: Literal["accept", "arrive", "link", "complete"]
+    action: Literal["accept", "arrive", "link", "complete", "pickup", "deliver"]
     patient: int = Field(default=0, ge=0)
     level: int = Field(default=0, ge=0, le=5)
     needs_bed: bool = False
 
 
-class Triage(RoleAction):
-    level: int = Field(ge=1, le=5)
-    needs_bed: bool = False
+class TriageStart(RoleAction):
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
 
 
 class Visit(RoleAction):
@@ -137,7 +136,7 @@ class Visit(RoleAction):
 
 
 class Demo(BaseModel):
-    scenario: Literal["consult", "routine", "preempt"]
+    scenario: Literal["consult", "routine", "preempt", "transport"]
 
 
 class Simulation(BaseModel):
@@ -195,13 +194,14 @@ def project(state, view, session, role=None):
     meta["scene"] = state["scene"]
     if view == "patient":
         patient = owned_patient(state, session)
-        task = None
-        if patient:
-            task = max((t for t in state["tasks"] if t["patient_id"] == patient["id"]
-                        and t["kind"] != "escort"), key=lambda t: (t["status"] != "done", t["id"]), default=None)
-        return {**meta, "patient": public_patient(patient, True) if patient else None, "task": task}
+        cases = [t for t in state["tasks"] if patient and t["patient_id"] == patient["id"]]
+        task = max((t for t in cases if t["kind"] in {"aid", "site"}),
+                   key=lambda t: (t["status"] != "done", t["id"]), default=None)
+        transport = next((t for t in cases if t["kind"] == "transport" and t["status"] != "done"), None)
+        return {**meta, "patient": public_patient(patient, True) if patient else None,
+                "task": task, "transport": transport}
     if view == "dashboard":
-        fields = ("rooms", "beds", "resources", "staff", "events", "clock_ms", "walk_ms",
+        fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
                   "simulation", "statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
@@ -224,7 +224,7 @@ def project(state, view, session, role=None):
         "triage": [public_patient(p, True) for p in state["patients"]
                    if can_triage and p["status"] == "triage"],
         "nearby": [public_patient(p) for p in state["patients"]
-                   if site and p["location"] == site["location"] and p["status"] != "discharged"],
+                   if site and p["location"] == site["location"] and p["status"] not in {"discharged", "moving_bed"}],
         "beds": [public_patient(p) for p in state["patients"] if p["status"] == "bed"],
     }
 
@@ -335,10 +335,10 @@ async def task_action(task_id: int, body: TaskAction, request: Request):
                       body.action, value, int(body.needs_bed), body.instance)
 
 
-@app.post("/api/staff/triage/{patient_id}")
-async def triage(patient_id: int, body: Triage, request: Request):
+@app.post("/api/staff/triage/{patient_id}/start")
+async def triage_start(patient_id: int, body: TriageStart, request: Request):
     require_staff(request.session, body.role, NURSES)
-    return public_patient(await core("TRIAGE", body.role, patient_id, body.level, int(body.needs_bed)), True)
+    return await core("TRIAGE_START", body.role, patient_id, body.instance)
 
 
 @app.post("/api/staff/visit/{patient_id}")

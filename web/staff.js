@@ -1,4 +1,4 @@
-import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream, taskStatus } from "./shared.js";
+import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream, taskStatus, transportPhase, urgentKind } from "./shared.js";
 
 const identity = $("#identity");
 const content = $("#content");
@@ -22,7 +22,16 @@ function taskCard(task, state) {
   const form = (action, inner) =>
     `<form class="stack" data-action="task" data-id="${task.id}" data-lease="${task.lease}" data-instance="${state.instance}" data-step="${action}">${inner}</form>`;
   let next;
-  if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
+  if (task.kind === "triage") {
+    next = form("complete", `${levelField(false, patient?.level)}${bedField(patient?.needs_bed)}<button>完成檢傷</button>`);
+  } else if (task.kind === "transport") {
+    next = {
+      assigned: () => form("accept", "<button>接單並前往</button>"),
+      en_route: () => form("pickup", "<button>已接到病患</button>"),
+      picked_up: () => form("deliver", "<button>確認送達</button>"),
+      returning: () => '<p class="muted">病患已入住。空床歸還後，您可承接下一項任務。</p>',
+    }[task.status]();
+  } else if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
   else if (task.status === "en_route") next = form("arrive", "<button>已抵達</button>");
   else if (task.kind === "site" && !task.patient) {
     next = form("link", state.nearby.length ?
@@ -33,8 +42,10 @@ function taskCard(task, state) {
     next = form("complete", task.kind === "escort" ? "<button>完成帶位</button>" :
       `${levelField(true)}${bedField(patient?.needs_bed)}<button>完成評估</button>`);
   }
-  return `<section class="panel stack ${task.kind !== "escort" ? "aid" : ""}">
-    <div class="case-heading"><h2>${heading}</h2>${pill(taskStatus[task.status], "warn")}</div>
+  return `<section class="panel stack ${urgentKind(task.kind) ? "aid" : ""}">
+    <div class="case-heading"><h2>${heading}</h2>${pill(task.kind === "triage" ? "檢傷中" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
+    ${task.kind === "transport" ? `<dl class="case-details"><div><dt>接人地點</dt><dd>${locationName(task.location)}</dd></div>
+      <div><dt>目的床號</dt><dd>${task.destination}</dd></div><div><dt>移動式推床</dt><dd>${task.trolley}</dd></div></dl>` : ""}
     ${task.source === "simulation" ? pill(task.manual ? "模擬任務｜人工接管" : "模擬任務｜自動執行") : ""}
     ${patient ? `<p class="muted">症狀：${escapeHtml(patient.symptoms)}</p>` : ""}
     ${task.timed_out ? '<p class="muted">接單已逾時，可能改派。</p>' : ""}
@@ -48,7 +59,7 @@ function triagePanel(state) {
   return `<section class="panel"><h2>待檢傷名單</h2>${state.triage.length ? state.triage.map(p =>
     `<details class="subcard" data-case="${p.id}"><summary>${p.code}｜${locationName(p.location)}</summary>
       <p class="muted">症狀：${escapeHtml(p.symptoms)}</p>
-      <form class="stack" data-action="triage" data-id="${p.id}">${levelField()}${bedField()}<button>完成檢傷</button></form>
+      <form data-action="triage" data-id="${p.id}" data-instance="${state.instance}"><button>開始檢傷</button></form>
     </details>`).join("") : '<p class="muted">目前沒有待檢傷病患。</p>'}</section>`;
 }
 
@@ -58,6 +69,9 @@ function roomPanel(state) {
   if (!patient) return `<section class="panel"><h2>${locationName(state.room.location)}</h2>
     <p class="muted">${state.room.location === "ER" ? "等待急救支援指派。" : "診間可用，等待叫號。"}</p></section>`;
   const called = patient.status === "called";
+  if (["wait_bed", "bed_reserved"].includes(patient.status))
+    return `<section class="panel"><h2>${locationName(state.room.location)}｜${patient.code}</h2>
+      ${pill(patientStatus[patient.status], "warn")}<p class="muted">等候護理師接走病患後釋出診間。</p></section>`;
   return `<section class="panel stack"><div class="case-heading"><h2>${locationName(state.room.location)}｜${patient.code}</h2>${pill(patientStatus[patient.status], "warn")}</div>
     <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
     <form class="stack" data-action="visit" data-id="${patient.id}" data-step="${called ? "start" : "finish"}">
@@ -100,6 +114,7 @@ function render(state) {
       <p class="muted">載入場景會清除目前的展示資料。</p><div class="buttons">
       <button class="secondary" data-demo="consult">載入 P08 看診與求助</button>
       <button class="secondary" data-demo="routine">載入 P07 一般看診</button>
+      <button class="secondary" data-demo="transport">載入 P07 推床展示</button>
       <button class="secondary" data-demo="preempt">載入搶占</button>
       <button class="secondary" data-demo="bell">模擬候診區 A 按鈴</button></div></div></details></section>`;
   }
@@ -165,9 +180,7 @@ content.addEventListener("submit", (event) => {
     role, instance, lease: Number(lease), action: step, patient: Number(data.patient || 0),
     level: Number(data.level || 0), needs_bed: data.needs_bed === "on"
   });
-  if (action === "triage") run(`/api/staff/triage/${id}`, {
-    role, level: Number(data.level), needs_bed: data.needs_bed === "on"
-  });
+  if (action === "triage") run(`/api/staff/triage/${id}/start`, { role, instance });
   if (action === "visit") run(`/api/staff/visit/${id}`, {
     role, action: step, outcome: data.outcome || "leave"
   });

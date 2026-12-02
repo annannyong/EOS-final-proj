@@ -73,6 +73,7 @@ class DemoTest(unittest.TestCase):
         cls.env = {**os.environ, "ER_CORE_PORT": str(cls.core_port), "ER_CORE_KEY": secrets.token_hex(16),
                    "ER_BIND": "127.0.0.1", "ER_CORE_HOST": "127.0.0.1", "ER_DEMO": "1",
                    "ER_GPIO_CHIP": "", "ER_ACK_TIMEOUT": "3", "ER_COOKIE_SECURE": "0",
+                   "ER_DEMO_WALK_SECONDS": os.getenv("ER_TEST_WALK_SECONDS", "1"),
                    "ER_STAFF_USER": "er", "ER_STAFF_PASSWORD": "er-demo"}
         cls.start_core()
         server = subprocess.Popen(
@@ -141,9 +142,33 @@ class DemoTest(unittest.TestCase):
             "action": action, **fields,
         }, status)
 
+    def start_triage(self, case, role="N01", client=None, status=200):
+        return (client or self.staff).send(f"/api/staff/triage/{case['id']}/start",
+                                          {"role": role, "instance": self.instance}, status)
+
     def triage(self, case, level=3, bed=False):
-        return self.staff.send(f"/api/staff/triage/{case['id']}",
-                               {"role": "N01", "level": level, "needs_bed": bed})
+        task = self.start_triage(case)
+        self.action(task, "complete", level=level, needs_bed=bed)
+        return self.case_state(case)
+
+    def case_state(self, case):
+        return next(p for p in self.staff.state()["patients"] if p["id"] == case["id"])
+
+    def prepare_bed(self, doctor="D02"):
+        phone, case = self.register()
+        nurse = next(n["id"] for n in self.staff.state()["staff"] if n["kind"] == "nurse" and n["status"] == "available")
+        task = self.start_triage(case, nurse)
+        self.action(task, "complete", level=3, needs_bed=True)
+        self.visit(case, "start", doctor=doctor)
+        self.visit(case, "finish", "bed", doctor=doctor)
+        return phone, case
+
+    def assigned_transport(self, case):
+        def assigned(state):
+            return any(t["patient_id"] == case["id"] and t["kind"] == "transport" and
+                       t["status"] == "assigned" for t in state["tasks"])
+        state = self.wait_for_dashboard(assigned)
+        return next(t for t in state["tasks"] if t["patient_id"] == case["id"] and t["kind"] == "transport")
 
     def visit(self, case, action, outcome="leave", doctor="D02"):
         return self.staff.send(f"/api/staff/visit/{case['id']}",
@@ -279,18 +304,128 @@ class DemoTest(unittest.TestCase):
 
     def test_full_beds_and_next_patient_allocated_on_release(self):
         cases = []
-        for index in range(12):
-            _, case = self.register()
-            self.triage(case, bed=True)
-            self.visit(case, "start")
-            closed = self.visit(case, "finish", "bed")
-            cases.append(closed)
-            self.assertEqual(closed["status"], "bed" if index < 10 else "wait_bed")
+        for index in range(10):
+            _, case = self.prepare_bed()
+            task = self.assigned_transport(case)
+            self.assertEqual(self.case_state(case)["status"], "bed_reserved")
+            self.action(task, "accept")
+            self.action(task, "pickup")
+            self.action(task, "deliver")
+            self.assertEqual(self.case_state(case)["status"], "bed")
+            cases.append(case)
+        _, first = self.prepare_bed()
+        _, second = self.prepare_bed("D01")
+        self.assertEqual([(self.case_state(p)["status"], self.case_state(p)["location"])
+                          for p in (first, second)], [("wait_bed", "R2"), ("wait_bed", "R1")])
         self.staff.send(f"/api/staff/bed/{cases[0]['id']}/release", {"role": "N01"})
         snapshot = self.staff.state()
-        self.assertEqual(snapshot["beds"][0]["patient_id"], cases[10]["id"])
-        self.assertEqual(snapshot["patients"][-1]["status"], "wait_bed")
+        self.assertEqual((snapshot["beds"][0]["patient_id"], snapshot["beds"][0]["status"]),
+                         (first["id"], "reserved"))
+        self.assertEqual(self.case_state(second)["status"], "wait_bed")
         self.assertEqual(len({b["patient_id"] for b in snapshot["beds"]}), 10)
+
+    def test_triage_lock_and_duplicate_transport_from_two_phones(self):
+        patient, case = self.register()
+        second_phone = self.browser()
+        second_phone.login()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a = pool.submit(self.start_triage, case)
+            b = pool.submit(self.start_triage, case, "N01", second_phone)
+            triage = a.result()
+            self.assertEqual(triage["id"], b.result()["id"])
+        self.start_triage(case, role="N04", status=409)
+        self.assertEqual(self.case_state(case)["status"], "triaging")
+        _, other = self.register()
+        self.start_triage(other, status=409)
+        self.action(triage, "complete", role="N04", status=409)
+        self.action(triage, "complete", level=2, needs_bed=True)
+        self.action(triage, "complete", client=second_phone, level=5)
+        self.assertEqual(self.case_state(case)["level"], 2)
+        self.visit(case, "start")
+        self.visit(case, "finish", "bed")
+        task = self.assigned_transport(case)
+        self.assertEqual((task["location"], task["destination"], task["trolley"]), ("R2", "B01", "T01"))
+        self.action(task, "pickup", status=409)
+        self.action(task, "accept")
+        self.action(task, "deliver", status=409)
+        with patient.ws("patient") as feed:
+            for action, status in (("pickup", "moving_bed"), ("deliver", "bed")):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first = pool.submit(self.action, task, action)
+                    other_click = pool.submit(self.action, task, action, client=second_phone)
+                    self.assertEqual(first.result()["status"], other_click.result()["status"])
+                event = await_feed(feed, lambda state: (state.get("patient") or {}).get("status") == status)
+                self.assertEqual(event["patient"]["location"], "R2" if status == "moving_bed" else "B01")
+                self.assertEqual(event["patient"]["destination"], "B01" if status == "moving_bed" else None)
+                if status == "moving_bed":
+                    aid = patient.send("/api/patient/help", {})
+                    self.assertEqual(aid["status"], "queued")
+        snapshot = self.staff.state()
+        self.assertEqual(snapshot["beds"][0]["status"], "occupied")
+        assigned_aid = next(t for t in snapshot["tasks"] if t["id"] == aid["id"])
+        self.assertEqual((assigned_aid["status"], assigned_aid["location"]), ("assigned", "B01"))
+        self.assertEqual(sum("開始檢傷 P07" in e["message"] for e in snapshot["events"]), 1)
+        self.assertEqual(sum("接到 P07" in e["message"] for e in snapshot["events"]), 1)
+        self.assertEqual(sum("確認 P07 入住" in e["message"] for e in snapshot["events"]), 1)
+
+    def test_all_trolleys_in_use_until_return_and_started_work_is_protected(self):
+        work = []
+        for _ in range(3):
+            _, case = self.prepare_bed()
+            task = self.assigned_transport(case)
+            self.action(task, "accept")
+            self.action(task, "pickup")
+            work.append(task)
+        self.assertEqual({task["trolley"] for task in work}, {"T01", "T02", "T03"})
+        _, waiting = self.prepare_bed()
+        snapshot = self.staff.state()
+        queued = next(t for t in snapshot["tasks"] if t["patient_id"] == waiting["id"])
+        self.assertEqual((queued["status"], queued["trolley"], queued["waiting_for_trolley"]),
+                         ("queued", None, True))
+        free = [n["id"] for n in snapshot["staff"] if n["kind"] == "nurse" and n["status"] == "available"]
+        _, triage_case = self.register()
+        triage = self.start_triage(triage_case, free[0])
+        urgent_phone, _ = self.register()
+        aid = urgent_phone.send("/api/patient/help", {})
+        self.assertEqual(aid["nurse"], free[1])
+        urgent_phone_2, _ = self.register()
+        self.assertEqual(urgent_phone_2.send("/api/patient/help", {})["status"], "queued")
+        unchanged = {t["id"]: t["status"] for t in self.staff.state()["tasks"]}
+        self.assertEqual(unchanged[triage["id"]], "arrived")
+        self.assertTrue(all(unchanged[t["id"]] == "picked_up" for t in work))
+        self.action(work[0], "deliver")
+        returning = self.staff.state()
+        self.assertTrue(all(t["status"] == "in_use" for t in returning["trolleys"]))
+        self.assertTrue(any(t["status"] == "returning" for t in returning["tasks"]))
+        self.action(triage, "complete", level=3)
+        self.action(aid, "accept")
+        self.action(aid, "arrive")
+        self.action(aid, "complete")
+        assigned = self.assigned_transport(waiting)
+        self.assertEqual(assigned["trolley"], work[0]["trolley"])
+
+    def test_preempted_transport_releases_trolley_and_keeps_bed_reservation(self):
+        _, case = self.prepare_bed()
+        task = self.assigned_transport(case)
+        locked = []
+        for i in range(1, 6):
+            role = f"N{i:02}"
+            if role != task["nurse"]:
+                _, other = self.register()
+                locked.append(self.start_triage(other, role))
+        phone, _ = self.register()
+        aid = phone.send("/api/patient/help", {})
+        self.assertEqual(aid["nurse"], task["nurse"])
+        snapshot = self.staff.state()
+        queued = next(t for t in snapshot["tasks"] if t["id"] == task["id"])
+        self.assertEqual((queued["status"], queued["trolley"]), ("queued", None))
+        self.assertEqual(snapshot["trolleys"][0]["status"], "available")
+        self.assertEqual(snapshot["beds"][0]["status"], "reserved")
+        self.action(task, "accept", status=409)
+        self.action(locked[0], "complete", level=3)
+        reassigned = self.assigned_transport(case)
+        self.assertEqual(reassigned["id"], task["id"])
+        self.assertNotEqual(reassigned["lease"], task["lease"])
 
     def test_triage_priority_and_original_registration_order(self):
         full = []
@@ -428,7 +563,7 @@ class DemoTest(unittest.TestCase):
         self.simulation("pause")
         snapshot = self.staff.state()
         waiting = {p["id"] for p in snapshot["patients"] if p["status"] == "wait_bed"}
-        active_aid = {t["patient_id"] for t in snapshot["tasks"] if t["kind"] != "escort"}
+        active_aid = {t["patient_id"] for t in snapshot["tasks"] if t["kind"] in {"aid", "site"}}
         index, freeable = next((i, bed["patient_id"]) for i, bed in enumerate(snapshot["beds"])
                                if bed["patient_id"] and bed["patient_id"] not in active_aid)
         self.staff.send(f"/api/staff/bed/{freeable}/release", {"role": "N05"})

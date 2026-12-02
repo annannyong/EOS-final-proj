@@ -126,6 +126,7 @@ def main():
         expect(routine.locator(".case-id")).to_have_text("P07")
         nurse.locator("#role").select_option("N01")
         nurse.get_by_text("P07｜候診區 A").click()
+        nurse.get_by_role("button", name="開始檢傷").click()
         nurse.get_by_role("button", name="完成檢傷").click()
         expect(routine.get_by_text("請至診療室 2", exact=False)).to_be_visible()
         expect(room).to_contain_text("等待 P07 到達")

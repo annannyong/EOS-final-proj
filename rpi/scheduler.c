@@ -18,14 +18,15 @@
 #define NURSES 5
 #define ROOMS 3
 #define BEDS 10
+#define TROLLEYS 3
 #define SYMPTOMS 481
 #define OWNER_SIZE 65
 
-enum location { WAIT_A, ROOM_1, ROOM_2, ROOM_3, RESUS, SURGERY, STATION, BED_1, ENTRY = BED_1 + BEDS, TRIAGE_DESK, AMBULANCE_BAY, EXIT, SUPPORT };
-enum patient_status { TRIAGE, WAITING, CALLED, CONSULTING, WAIT_BED, IN_BED, DISCHARGED };
-enum kind { AID, ON_SITE, ESCORT };
-enum progress { QUEUED, ASSIGNED, EN_ROUTE, ARRIVED, DONE };
-enum source { MOBILE, GPIO, DEMO_BUTTON, SIMULATOR, SCENARIO };
+enum location { WAIT_A, ROOM_1, ROOM_2, ROOM_3, RESUS, SURGERY, STATION, BED_1, ENTRY = BED_1 + BEDS, TRIAGE_DESK, AMBULANCE_BAY, EXIT, SUPPORT, PARKING };
+enum patient_status { TRIAGE, WAITING, CALLED, CONSULTING, WAIT_BED, IN_BED, DISCHARGED, TRIAGING, BED_RESERVED, MOVING_BED };
+enum kind { AID, ON_SITE, ESCORT, TRIAGE_WORK, TRANSPORT };
+enum progress { QUEUED, ASSIGNED, EN_ROUTE, ARRIVED, PICKED_UP, RETURNING, DONE };
+enum source { MOBILE, GPIO, DEMO_BUTTON, SIMULATOR, SCENARIO, STAFF };
 
 struct movement {
     int from, to;
@@ -60,6 +61,8 @@ struct task {
     enum progress progress;
     int patient, location, nurse, lease;
     int patient_number, reassignments;
+    int trolley, bed, origin, origin_trolley, pickup_blend_ms;
+    int64_t origin_elapsed, fetch_at;
     enum source source;
     int64_t created, assigned, accepted, arrived, finished;
     int64_t route_at, arrival_at, route_elapsed, return_at, due, assigned_sim;
@@ -75,7 +78,9 @@ struct history {
 static struct patient patients[PATIENTS];
 static struct task tasks[TASKS];
 static struct history history[EVENTS];
-static int rooms[ROOMS], beds[BEDS], resus_patient;
+static int rooms[ROOMS], beds[BEDS], trolleys[TROLLEYS], resus_patient;
+static int nurse_parking[NURSES + 1];
+static void finish_returns(void);
 static struct movement support_movement;
 static int history_count, revision, scene, next_case, next_task, next_lease, next_bed_order;
 static int next_number = 1, ack_timeout, walk_ms;
@@ -96,20 +101,20 @@ static char instance[64];
 
 static const char *const locations[] = {
     "A", "R1", "R2", "R3", "ER", "OR", "NS", "B01", "B02", "B03", "B04", "B05",
-    "B06", "B07", "B08", "B09", "B10", "ENTRY", "TRIAGE", "AMB", "EXIT", "SUP"
+    "B06", "B07", "B08", "B09", "B10", "ENTRY", "TRIAGE", "AMB", "EXIT", "SUP", "PARK"
 };
 static const char *const location_names[] = {
     "候診區 A", "診療室 1", "診療室 2", "診療室 3", "急救室", "手術室", "護理站",
     "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10",
-    "急診入口", "檢傷區", "救護車入口", "出口", "支援待命區"
+    "急診入口", "檢傷區", "救護車入口", "出口", "支援待命區", "推床停放區"
 };
 static const char *const statuses[] = {
-    "triage", "waiting", "called", "consulting", "wait_bed", "bed", "discharged"
+    "triage", "waiting", "called", "consulting", "wait_bed", "bed", "discharged", "triaging", "bed_reserved", "moving_bed"
 };
-static const char *const kinds[] = { "aid", "site", "escort" };
-static const char *const kind_names[] = { "緊急評估", "現場求助", "一般帶位" };
-static const char *const sources[] = { "mobile", "gpio", "demo_bell", "simulation", "scenario" };
-static const char *const progresses[] = { "queued", "assigned", "en_route", "arrived", "done" };
+static const char *const kinds[] = { "aid", "site", "escort", "triage", "transport" };
+static const char *const kind_names[] = { "緊急評估", "現場求助", "一般帶位", "檢傷", "推床" };
+static const char *const sources[] = { "mobile", "gpio", "demo_bell", "simulation", "scenario", "staff" };
+static const char *const progresses[] = { "queued", "assigned", "en_route", "arrived", "picked_up", "returning", "done" };
 static const int nurse_order[NURSES] = { 3, 4, 1, 2, 5 };
 static const int room_order[ROOMS] = { 1, 0, 2 };
 
@@ -192,11 +197,27 @@ static struct task *task_by_id(int id)
     return NULL;
 }
 
+static bool urgent(enum kind kind)
+{
+    return kind == AID || kind == ON_SITE;
+}
+
+static struct task *patient_task(int patient, enum kind kind)
+{
+    struct task *latest = NULL;
+    for (int i = 0; i < TASKS; ++i) {
+        struct task *task = &tasks[i];
+        if (task->id && task->patient == patient && task->kind == kind &&
+            (!latest || task->id > latest->id)) latest = task;
+    }
+    return latest;
+}
+
 static struct task *active_aid(int patient)
 {
     for (int i = 0; i < TASKS; ++i) {
         struct task *task = &tasks[i];
-        if (task->id && task->patient == patient && task->kind != ESCORT && task->progress != DONE)
+        if (task->id && task->patient == patient && urgent(task->kind) && task->progress != DONE)
             return task;
     }
     return NULL;
@@ -225,7 +246,7 @@ static struct task *new_task(enum kind kind, int location, int patient, enum sou
     if (slot) {
         *slot = (struct task){
             .id = ++next_task, .kind = kind, .location = location, .patient = patient,
-            .created = now, .accepted = -1, .arrived = -1, .finished = -1, .source = source
+            .created = now, .bed = -1, .origin = STATION, .accepted = -1, .arrived = -1, .finished = -1, .source = source
         };
         struct patient *p = patient_by_id(patient);
         if (p) {
@@ -237,6 +258,18 @@ static struct task *new_task(enum kind kind, int location, int patient, enum sou
         else record("%s｜%s", location_names[location], kind_names[kind]);
     }
     return slot;
+}
+
+static int available_trolley(void)
+{
+    for (int i = 0; i < TROLLEYS; ++i)
+        if (!trolleys[i]) return i + 1;
+    return 0;
+}
+
+static void free_trolley(struct task *task)
+{
+    if (task->trolley) trolleys[task->trolley - 1] = 0;
 }
 
 static void assign(struct task *task, int nurse)
@@ -253,7 +286,7 @@ static void assign(struct task *task, int nurse)
 
 static int priority(const struct task *task)
 {
-    if (task->kind == ESCORT) return task->source == SIMULATOR ? 3 : 2;
+    if (!urgent(task->kind)) return task->source == SIMULATOR ? 3 : 2;
     return task->source == SIMULATOR ? 1 : 0;
 }
 
@@ -269,7 +302,7 @@ static int free_nurse(int except, enum source source)
 
 static struct task *preemptible_task(const struct task *next)
 {
-    if (next->kind == ESCORT) return NULL;
+    if (!urgent(next->kind)) return NULL;
     for (int i = 0; i < NURSES; ++i) {
         struct task *task = nurse_task(nurse_order[i]);
         if (task && task->progress == ASSIGNED && !task->manual &&
@@ -286,6 +319,9 @@ static void dispatch(void)
         for (int i = 0; i < TASKS; ++i) {
             struct task *task = &tasks[i];
             if (!task->id || task->progress != QUEUED) continue;
+            const struct patient *p = patient_by_id(task->patient);
+            if (p && p->status == MOVING_BED && urgent(task->kind)) continue;
+            if (task->kind == TRANSPORT && (!available_trolley() || active_aid(task->patient))) continue;
             struct task **head = &queues[priority(task)];
             if (!*head || task->id < (*head)->id) *head = task;
         }
@@ -300,9 +336,17 @@ static void dispatch(void)
                 nurse = replaced->nurse;
                 replaced->progress = QUEUED;
                 replaced->nurse = 0;
+                if (replaced->kind == TRANSPORT) {
+                    free_trolley(replaced);
+                    replaced->trolley = 0;
+                }
                 ++stats[next->source == SIMULATOR].preempted;
                 record_event("preempt", "%s #%d 退回隊列，釋出 N%02d",
                              kind_names[replaced->kind], replaced->id, nurse);
+            }
+            if (next->kind == TRANSPORT) {
+                next->trolley = available_trolley();
+                trolleys[next->trolley - 1] = next->id;
             }
             assign(next, nurse);
             dispatched = true;
@@ -401,23 +445,23 @@ static void fill_beds(void)
                 (!next || p->bed_order < next->bed_order)) next = p;
         }
         if (!next) return;
+        struct task *task = new_task(TRANSPORT, next->location, next->id,
+                                     next->simulated && !next->manual ? SIMULATOR : STAFF);
+        if (!task) return;
         beds[i] = next->id;
-        next->status = IN_BED;
-        int from = next->movement.active &&
-                   next->movement.at == (next->movement.simulated ? sim.clock : now) ?
-                   next->movement.from : next->location;
-        move_patient(next, from, false, BED_1 + i, false);
-        next->location = BED_1 + i;
-        next->due = sim.clock + (sim.bed_pressure_until > sim.clock ? 90000 : 22000) + walk_ms;
-        record("%c%02d 入住 %s", next->simulated ? 'S' : 'P', next->number, locations[next->location]);
+        task->bed = BED_1 + i;
+        next->status = BED_RESERVED;
+        next->destination = task->bed;
+        record("%s 已為 %c%02d 預留", locations[task->bed],
+               next->simulated ? 'S' : 'P', next->number);
     }
 }
 
 static void settle(void)
 {
+    fill_beds();
     dispatch();
     call_next();
-    fill_beds();
 }
 
 static struct task *bell(enum source source)
@@ -451,6 +495,8 @@ static void reset_demo(const char *preset)
     memset(tasks, 0, sizeof(tasks));
     memset(rooms, 0, sizeof(rooms));
     memset(beds, 0, sizeof(beds));
+    memset(trolleys, 0, sizeof(trolleys));
+    memset(nurse_parking, 0, sizeof(nurse_parking));
     history_count = 0;
     resus_patient = 0;
     support_movement = (struct movement){0};
@@ -459,7 +505,7 @@ static void reset_demo(const char *preset)
     ++scene;
     next_number = 7;
     record("已載入展示場景");
-    if (!strcmp(preset, "routine")) return;
+    if (!strcmp(preset, "routine") || !strcmp(preset, "transport")) return;
     if (!strcmp(preset, "consult")) {
         next_number = 6;
         struct patient *waiting = new_patient("@waiting", "展示用候診病患", WAIT_A);
@@ -517,23 +563,29 @@ static void discharge(struct patient *p, int from)
     ++stats[p->simulated].completed;
 }
 
-static bool finish_visit(struct patient *p, int doctor, bool bed)
+static void release_room(struct patient *p)
 {
-    if (p->status != CONSULTING) return false;
-    if (doctor == ROOMS + 1) {
+    if (p->location == RESUS) {
         resus_patient = 0;
         bool automated = p->simulated && !p->manual;
         support_movement = (struct movement){
             .from = RESUS, .to = SUPPORT, .active = true, .simulated = automated,
             .at = automated ? sim.clock : now
         };
-    } else rooms[doctor - 1] = 0;
+    } else if (p->location >= ROOM_1 && p->location <= ROOM_3) {
+        rooms[p->location - ROOM_1] = 0;
+    }
+}
+
+static bool finish_visit(struct patient *p, int doctor, bool bed)
+{
+    if (p->status != CONSULTING) return false;
     if (bed) {
-        move_patient(p, p->location, false, WAIT_A, false);
         p->status = WAIT_BED;
-        p->location = WAIT_A;
+        p->needs_bed = true;
         p->bed_order = ++next_bed_order;
     } else {
+        release_room(p);
         discharge(p, p->location);
     }
     record("D%02d 完成 %c%02d 診療｜%s", doctor, case_prefix(p), p->number,
@@ -550,13 +602,39 @@ static bool release_bed(struct patient *p, const char *role_name)
     return true;
 }
 
+static const struct task *last_finished(int nurse)
+{
+    const struct task *last = NULL;
+    for (int i = 0; i < TASKS; ++i) {
+        const struct task *task = &tasks[i];
+        if (task->id && task->nurse == nurse && task->progress == DONE &&
+            (!last || task->finished > last->finished ||
+             (task->finished == last->finished && task->id > last->id))) last = task;
+    }
+    return last;
+}
+
 static void accept_task(struct task *task, bool automated)
 {
+    task->origin_trolley = nurse_parking[task->nurse];
+    task->origin = task->origin_trolley ? PARKING : STATION;
+    if (task->kind == TRANSPORT && !task->origin_trolley) {
+        const struct task *last = last_finished(task->nurse);
+        if (last && last->kind != TRANSPORT) {
+            int64_t elapsed = (last->return_simulated ? sim.clock : now) - last->return_at;
+            if (elapsed >= 0 && elapsed < walk_ms) {
+                task->origin = last->location;
+                task->origin_elapsed = elapsed;
+            }
+        }
+    }
+    nurse_parking[task->nurse] = 0;
     task->progress = EN_ROUTE;
     task->accepted = now;
     task->route_simulated = automated;
     task->route_at = automated ? sim.clock : now;
-    task->due = sim.clock + walk_ms + 1000;
+    task->fetch_at = task->route_at + walk_ms;
+    task->due = sim.clock + (task->kind == TRANSPORT ? 2 : 1) * walk_ms + 1000;
     record("N%02d 已接單並出發｜任務 #%d", task->nurse, task->id);
 }
 
@@ -568,7 +646,7 @@ static void arrive_task(struct task *task, bool automated)
     task->arrival_simulated = automated;
     task->arrival_at = automated ? sim.clock : now;
     task->due = sim.clock + 3500;
-    if (task->kind != ESCORT) {
+    if (urgent(task->kind)) {
         ++stats[task->source == SIMULATOR].responded;
         stats[task->source == SIMULATOR].response_ms += now - task->created;
     }
@@ -583,6 +661,83 @@ static void complete_task(struct task *task, bool automated)
     task->return_simulated = automated;
     task->return_at = automated ? sim.clock : now;
     record("N%02d 完成%s｜任務 #%d", task->nurse, kind_names[task->kind], task->id);
+}
+
+static struct task *start_triage(struct patient *p, int nurse, bool automated)
+{
+    struct task *task = new_task(TRIAGE_WORK, TRIAGE_DESK, p->id, automated ? SIMULATOR : STAFF);
+    if (!task) return NULL;
+    assign(task, nurse);
+    task->accepted = task->arrived = now;
+    task->progress = ARRIVED;
+    task->due = sim.clock + 1600;
+    nurse_parking[nurse] = 0;
+    p->status = TRIAGING;
+    if (!automated) p->manual = true;
+    record("N%02d 開始檢傷 %c%02d", nurse, case_prefix(p), p->number);
+    return task;
+}
+
+static void finish_triage(struct task *task, struct patient *p, int level, bool bed, bool automated)
+{
+    p->status = TRIAGE;
+    if (!automated) p->manual = true;
+    triage(p, level, bed);
+    complete_task(task, automated);
+}
+
+static void pickup_patient(struct task *task, struct patient *p, bool automated)
+{
+    task->progress = PICKED_UP;
+    task->arrived = now;
+    task->arrival_at = automated ? sim.clock : now;
+    task->arrival_simulated = automated;
+    task->route_elapsed = (task->route_simulated ? sim.clock : now) - task->route_at;
+    if (task->route_elapsed < 2 * walk_ms)
+        task->pickup_blend_ms = walk_ms / 4 < 750 ? walk_ms / 4 : 750;
+    task->due = sim.clock + walk_ms + 1000;
+    p->status = MOVING_BED;
+    p->movement = (struct movement){0};
+    p->previous_count = 0;
+    release_room(p);
+    record("N%02d 以 T%02d 接到 %c%02d｜前往 %s", task->nurse, task->trolley,
+           case_prefix(p), p->number, locations[task->bed]);
+}
+
+static void deliver_patient(struct task *task, struct patient *p, bool automated)
+{
+    task->progress = RETURNING;
+    task->return_simulated = automated;
+    task->return_at = automated ? sim.clock : now;
+    p->status = IN_BED;
+    p->location = task->bed;
+    p->destination = -1;
+    p->due = sim.clock + (sim.bed_pressure_until > sim.clock ? 90000 : 22000) + walk_ms;
+    for (int i = 0; i < TASKS; ++i) {
+        struct task *waiting = &tasks[i];
+        if (waiting->patient == p->id && waiting->progress == QUEUED && urgent(waiting->kind))
+            waiting->location = p->location;
+    }
+    record("N%02d 確認 %c%02d 入住 %s｜歸還 T%02d", task->nurse, case_prefix(p), p->number,
+           locations[p->location], task->trolley);
+}
+
+static void finish_returns(void)
+{
+    bool released = false;
+    for (int i = 0; i < TASKS; ++i) {
+        struct task *task = &tasks[i];
+        if (!task->id || task->progress != RETURNING) continue;
+        int64_t clock = task->return_simulated ? sim.clock : now;
+        if (clock - task->return_at < walk_ms) continue;
+        free_trolley(task);
+        nurse_parking[task->nurse] = task->trolley;
+        task->progress = DONE;
+        task->finished = now;
+        released = true;
+        record("N%02d 已歸還 T%02d｜可派工", task->nurse, task->trolley);
+    }
+    if (released) settle();
 }
 
 static uint32_t random_next(void)
@@ -649,12 +804,18 @@ static void simulation_tick(void)
     for (int i = 0; i < TASKS; ++i) {
         struct task *t = &tasks[i];
         if (!t->id || t->source != SIMULATOR || t->manual || t->due > sim.clock) continue;
+        struct patient *p = patient_by_id(t->patient);
         if (t->progress == ASSIGNED && (!t->delay_ack || t->reassignments))
             accept_task(t, true);
-        else if (t->progress == EN_ROUTE) arrive_task(t, true);
+        else if (t->kind == TRANSPORT) {
+            if (t->progress == EN_ROUTE && p && !active_aid(p->id)) pickup_patient(t, p, true);
+            else if (t->progress == PICKED_UP && p) deliver_patient(t, p, true);
+        } else if (t->kind == TRIAGE_WORK && t->progress == ARRIVED && p) {
+            finish_triage(t, p, p->level, p->needs_bed, true);
+        } else if (t->progress == EN_ROUTE) arrive_task(t, true);
         else if (t->progress == ARRIVED) complete_task(t, true);
     }
-    bool can_triage = free_nurse(0, SIMULATOR) != 0;
+    int triage_nurse = free_nurse(0, SIMULATOR);
     for (int i = 0; i < PATIENTS; ++i) {
         struct patient *p = &patients[i];
         if (!p->id || !p->simulated || p->due > sim.clock || active_aid(p->id)) continue;
@@ -664,9 +825,9 @@ static void simulation_tick(void)
                 if (tasks[j].id && tasks[j].patient == p->id && tasks[j].progress != DONE)
                     tasked = true;
             if (!tasked) *p = (struct patient){0};
-        } else if (!p->manual && p->status == TRIAGE && can_triage) {
-            triage(p, p->level, p->needs_bed);
-            can_triage = false;
+        } else if (!p->manual && p->status == TRIAGE && triage_nurse) {
+            start_triage(p, triage_nurse, true);
+            triage_nurse = 0;
         } else if (!p->manual && p->status == CALLED) {
             start_visit(p, p->destination == RESUS ? ROOMS + 1 : p->destination - ROOM_1 + 1);
         } else if (!p->manual && p->status == CONSULTING) {
@@ -683,9 +844,14 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
     for (int i = 0; i < TASKS; ++i) {
         struct task *t = &tasks[i];
         struct patient *p = patient_by_id(t->patient);
-        if (t->source == SIMULATOR) {
+        if (t->source == SIMULATOR || (t->kind == TRANSPORT && p && p->simulated && t->progress < RETURNING)) {
+            if (t->kind == TRANSPORT && t->progress != DONE) free_trolley(t);
             *t = (struct task){0};
         } else if (p && p->simulated) {
+            if (t->kind == TRIAGE_WORK) {
+                *t = (struct task){0};
+                continue;
+            }
             t->patient = t->patient_number = 0;
             t->simulated_patient = false;
         }
@@ -821,12 +987,32 @@ static void task_json(struct output *out, const struct task *t)
            "\"created_ms\":%" PRId64 ",\"assigned_ms\":%" PRId64 ",\"accepted_ms\":%" PRId64
            ",\"arrived_ms\":%" PRId64 ",\"finished_ms\":%" PRId64
            ",\"route_at\":%" PRId64 ",\"arrival_at\":%" PRId64 ",\"route_elapsed\":%" PRId64
-           ",\"return_at\":%" PRId64 ",\"route_simulated\":%s,\"arrival_simulated\":%s,\"return_simulated\":%s}",
+           ",\"return_at\":%" PRId64 ",\"route_simulated\":%s,\"arrival_simulated\":%s,\"return_simulated\":%s"
+           ",\"origin\":\"%s\",\"origin_trolley\":%d",
            sources[t->source], priority(t), t->reassignments, t->manual ? "true" : "false",
            t->created, t->lease ? t->assigned : -1, t->accepted, t->arrived, t->finished,
            t->route_at, t->arrival_at, t->route_elapsed, t->return_at,
            t->route_simulated ? "true" : "false", t->arrival_simulated ? "true" : "false",
-           t->return_simulated ? "true" : "false");
+           t->return_simulated ? "true" : "false", locations[t->origin], t->origin_trolley);
+    if (t->kind == TRANSPORT) {
+        const char *phase = progresses[t->progress];
+        if (t->progress == EN_ROUTE) {
+            int64_t clock = t->route_simulated ? sim.clock : now;
+            phase = clock < t->fetch_at ? "fetch_cart" :
+                    clock < t->fetch_at + walk_ms ? "to_patient" : "awaiting_pickup";
+        } else if (t->progress == PICKED_UP) {
+            int64_t clock = t->arrival_simulated ? sim.clock : now;
+            phase = clock < t->arrival_at + walk_ms ? "to_bed" : "awaiting_delivery";
+        }
+        append(out, ",\"destination\":\"%s\",\"trolley\":", locations[t->bed]);
+        if (t->trolley) append(out, "\"T%02d\"", t->trolley);
+        else append(out, "null");
+        append(out, ",\"phase\":\"%s\",\"waiting_for_trolley\":%s,"
+               "\"origin_elapsed\":%" PRId64 ",\"fetch_at\":%" PRId64 ",\"pickup_blend_ms\":%d", phase,
+               t->progress == QUEUED && !available_trolley() ? "true" : "false",
+               t->origin_elapsed, t->fetch_at, t->pickup_blend_ms);
+    }
+    append(out, "}");
 }
 
 static void snapshot(struct output *out)
@@ -862,17 +1048,25 @@ static void snapshot(struct output *out)
         append(out, "%s{\"location\":\"R%d\",\"doctor\":\"D%02d\",\"patient_id\":%d}",
                i ? "," : "", i + 1, i + 1, rooms[i]);
     append(out, "],\"beds\":[");
-    for (int i = 0; i < BEDS; ++i)
-        append(out, "%s{\"location\":\"%s\",\"patient_id\":%d}", i ? "," : "",
-               locations[BED_1 + i], beds[i]);
+    for (int i = 0; i < BEDS; ++i) {
+        const struct patient *p = patient_by_id(beds[i]);
+        append(out, "%s{\"location\":\"%s\",\"patient_id\":%d,\"status\":\"%s\"}", i ? "," : "",
+               locations[BED_1 + i], beds[i], !p ? "available" : p->status == IN_BED ? "occupied" : "reserved");
+    }
+    append(out, "],\"trolleys\":[");
+    for (int i = 0; i < TROLLEYS; ++i) {
+        const struct task *task = task_by_id(trolleys[i]);
+        append(out, "%s{\"id\":\"T%02d\",\"task_id\":%d,\"status\":\"%s\"}", i ? "," : "",
+               i + 1, trolleys[i], !task ? "available" : task->progress == ASSIGNED ? "reserved" : "in_use");
+    }
     append(out, "],\"resources\":[{\"location\":\"ER\",\"status\":\"%s\","
            "\"doctor\":\"D04\",\"patient_id\":%d},"
            "{\"location\":\"OR\",\"status\":\"standby\"}],\"staff\":[",
            resus_patient ? "busy" : "standby", resus_patient);
     for (int i = 1; i <= NURSES; ++i) {
         const struct task *task = nurse_task(i);
-        append(out, "%s{\"id\":\"N%02d\",\"kind\":\"nurse\",\"status\":\"%s\"}",
-               i == 1 ? "" : ",", i, task ? progresses[task->progress] : "available");
+        append(out, "%s{\"id\":\"N%02d\",\"kind\":\"nurse\",\"status\":\"%s\",\"parking_slot\":%d}",
+               i == 1 ? "" : ",", i, task ? progresses[task->progress] : "available", nurse_parking[i]);
     }
     for (int i = 1; i <= 6; ++i) {
         bool busy = i <= ROOMS ? rooms[i - 1] != 0 : i == ROOMS + 1 && resus_patient;
@@ -995,14 +1189,29 @@ static const char *task_action(char **args, struct output *out)
     if (!nurse || task->nurse != nurse || task->lease != positive(args[3])) return "assignment";
     const char *action = args[4];
     if (!strcmp(action, "accept")) {
+        if (task->kind == TRIAGE_WORK || task->progress < ASSIGNED) return "transition";
         if (task->progress == ASSIGNED) accept_task(task, false);
+    } else if (!strcmp(action, "pickup") || !strcmp(action, "deliver")) {
+        if (task->kind != TRANSPORT) return "transition";
+        bool pickup = !strcmp(action, "pickup");
+        enum progress required = pickup ? EN_ROUTE : PICKED_UP;
+        if (task->progress < required) return "transition";
+        if (task->progress == required) {
+            struct patient *p = patient_by_id(task->patient);
+            if (!p || p->status != (pickup ? BED_RESERVED : MOVING_BED) ||
+                (pickup && active_aid(p->id))) return "transition";
+            if (pickup) pickup_patient(task, p, false);
+            else deliver_patient(task, p, false);
+        }
     } else if (!strcmp(action, "arrive")) {
+        if (task->kind == TRANSPORT || task->kind == TRIAGE_WORK) return "transition";
         if (task->progress < EN_ROUTE) return "transition";
         if (task->progress == EN_ROUTE) arrive_task(task, false);
     } else if (!strcmp(action, "link")) {
         if (task->kind != ON_SITE || task->progress != ARRIVED) return "transition";
         struct patient *p = patient_by_id(positive(args[5]));
-        if (!p || p->location != task->location || p->status == DISCHARGED) return "location";
+        if (!p || p->location != task->location || p->status == DISCHARGED ||
+            p->status == MOVING_BED) return "location";
         if (task->patient && task->patient != p->id) return "transition";
         if (!task->patient) {
             if (active_aid(p->id)) return "active_aid";
@@ -1012,24 +1221,31 @@ static const char *task_action(char **args, struct output *out)
             record("N%02d 確認現場求助病患為 %c%02d", nurse, case_prefix(p), p->number);
         }
     } else if (!strcmp(action, "complete")) {
-        if (task->progress < ARRIVED || (task->kind == ON_SITE && !task->patient))
+        if (task->kind == TRANSPORT || task->progress < ARRIVED ||
+            (task->kind == ON_SITE && !task->patient))
             return "transition";
         int level = positive(args[5]);
         if ((strcmp(args[5], "0") && (level < 1 || level > 5)) ||
             (strcmp(args[6], "0") && strcmp(args[6], "1"))) return "invalid";
         if (task->progress == ARRIVED) {
             struct patient *p = patient_by_id(task->patient);
-            if (p && level && p->status != DISCHARGED && task->kind != ESCORT)
-                triage(p, level, !strcmp(args[6], "1"));
-            complete_task(task, false);
+            bool bed = !strcmp(args[6], "1");
+            if (task->kind == TRIAGE_WORK) {
+                if (!p || p->status != TRIAGING || !level) return "transition";
+                finish_triage(task, p, level, bed, false);
+            } else {
+                if (p && level && p->status != DISCHARGED && urgent(task->kind)) triage(p, level, bed);
+                complete_task(task, false);
+            }
         }
     } else return "invalid";
     if (task->source == SIMULATOR && !task->manual && task->progress != DONE) {
         task->manual = true;
         record_event("simulation", "N%02d 以手機接管模擬任務 #%d", nurse, task->id);
     }
+    struct task result = *task;
     settle();
-    task_json(out, task);
+    task_json(out, &result);
     return NULL;
 }
 
@@ -1074,18 +1290,24 @@ static const char *command(char *line, struct output *out)
     } else if (!strcmp(op, "TASK") && count == 8) {
         if (strcmp(args[7], instance)) return "assignment";
         return task_action(args, out);
-    } else if (!strcmp(op, "TRIAGE") && count == 5) {
+    } else if (!strcmp(op, "TRIAGE_START") && count == 4) {
         int nurse = role(args[1], 'N', NURSES);
-        int level = positive(args[3]);
         struct patient *p = patient_by_id(positive(args[2]));
-        if (!nurse || !level || level > 5 || (strcmp(args[4], "0") && strcmp(args[4], "1")))
-            return "invalid";
+        if (!nurse || strcmp(args[3], instance)) return "assignment";
         if (!p) return "not_found";
-        if (nurse_task(nurse) || p->status != TRIAGE) return "transition";
-        p->manual = true;
-        triage(p, level, !strcmp(args[4], "1"));
-        settle();
-        patient_json(out, p);
+        struct task *task = patient_task(p->id, TRIAGE_WORK);
+        if (task && task->nurse == nurse) {
+            if (task->progress == ARRIVED && task->source == SIMULATOR && !task->manual) {
+                task->manual = p->manual = true;
+                record("N%02d 接管 %c%02d 的檢傷", nurse, case_prefix(p), p->number);
+            }
+            task_json(out, task);
+        } else {
+            if (nurse_task(nurse) || p->status != TRIAGE || active_aid(p->id)) return "transition";
+            task = start_triage(p, nurse, false);
+            if (!task) return "capacity";
+            task_json(out, task);
+        }
     } else if (!strcmp(op, "VISIT") && count == 5) {
         int doctor = role(args[1], 'D', ROOMS + 1);
         struct patient *p = patient_by_id(positive(args[2]));
@@ -1115,7 +1337,7 @@ static const char *command(char *line, struct output *out)
         simulation_json(out);
     } else if (!strcmp(op, "DEMO") && count == 2) {
         if (strcmp(args[1], "consult") && strcmp(args[1], "routine") &&
-            strcmp(args[1], "preempt")) return "invalid";
+            strcmp(args[1], "preempt") && strcmp(args[1], "transport")) return "invalid";
         reset_demo(args[1]);
         append(out, "{\"ok\":true}");
     } else {
@@ -1181,6 +1403,7 @@ static void *schedule(void *unused)
         } else {
             check_timeouts();
             simulation_tick();
+            finish_returns();
         }
 
         pthread_mutex_lock(&mutex);
