@@ -429,3 +429,6 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 
 .zone-parking h3 { font-size: .67rem; }
 #or-slot { position: absolute; left: 28%; top: 17%; }
+
+/* These sprites set a display mode for their content, so explicitly honor hidden. */
+.actor[hidden], .trolley[hidden] { display: none; }

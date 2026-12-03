@@ -40,7 +40,7 @@ def main():
         staff.get_by_role("button", name="完成看診").click()
         staff.locator("#role").select_option("N03")
         staff.get_by_role("button", name="接單並前往").click()
-        staff.get_by_role("button", name="已接到病患").click()
+        staff.get_by_role("button", name="已接到病患").click(timeout=16000)
         staff.get_by_role("button", name="確認送達").click()
         expect(dashboard.locator('[data-patient="P07"]')).to_have_attribute("data-pose", "lying")
         row = dashboard.locator('[data-observation-bed="B01"]')

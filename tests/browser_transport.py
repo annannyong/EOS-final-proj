@@ -5,7 +5,7 @@ from math import isclose
 
 from playwright.sync_api import expect, sync_playwright
 
-from browser_demo import BASE, demo_control, staff_page
+from browser_demo import BASE, demo_control, staff_page, wait_for_task
 from browser_simulation import WALKING, coordinates, register
 
 
@@ -23,7 +23,7 @@ def trolley_demo(browser, dashboard, nurse, doctor):
     expect(patient.get_by_text("檢傷中", exact=True)).to_be_visible(timeout=9000)
     nurse.get_by_label("看診後可能需要留觀床").check()
     button(nurse, "完成檢傷").click()
-    expect(dashboard.locator('[data-patient="P07"]')).to_contain_text("需床")
+    expect(dashboard.locator('[data-patient="P07"]')).not_to_contain_text("需床")
     button(doctor, "開始看診").click()
     doctor.get_by_label("看診後安排").select_option("bed")
     button(doctor, "完成看診").click()
@@ -109,6 +109,8 @@ def concurrent_demo(browser, dashboard, nurse):
         return staff.get(BASE + "/api/state/dashboard").json()
 
     def advance(task, action, **data):
+        if action in {"pickup", "deliver"}:
+            wait_for_task(staff, task, "pickup_ready" if action == "pickup" else "delivery_ready")
         return post(f"/api/staff/task/{task['id']}", role=task["nurse"], lease=task["lease"],
                     instance=state()["instance"], action=action, **data)
 

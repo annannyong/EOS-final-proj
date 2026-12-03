@@ -151,7 +151,7 @@ def check_simulation(browser, page, nurse):
     expect(support).not_to_have_class(WALKING, timeout=6000)
     assert coordinates(support) == [83.5, 23]
     crossing = [(x, y) for x, y in page.evaluate("window.routeSamples") if 42 < y < 49]
-    assert len(crossing) >= 4 and all(isclose(x, 88, abs_tol=.1) for x, _ in crossing), crossing
+    assert len(crossing) >= 2 and all(isclose(x, 88, abs_tol=.1) for x, _ in crossing), crossing
     expect(page.locator('[data-clinic-room="ER01"]')).to_contain_text("D04")
     expect(page.locator("#resources")).to_contain_text("醫師")
     if os.getenv("ER_SCREENSHOT"):

@@ -47,8 +47,8 @@ function render(state) {
       patient?.status === "triaging" && patient.destination ? "已叫號・前往檢傷" : patientStatus[patient?.status];
   const markup = patient ? `
     <section class="panel stack">
-      <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(status)}${patient.needs_bed && ["waiting", "triaging", "called", "consulting", "wait_bed", "bed_reserved"].includes(patient.status)
-        ? pill("需床", "warn") : ""}</div>
+      <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(status)}${["wait_bed", "wait_recovery"].includes(patient.status) ?
+        pill("等留觀床", "warn") : patient.waiting_for_stretcher === "trolley" ? pill("等推床", "warn") : ""}</div>
       <dl class="case-details">
         <div><dt>目前位置</dt><dd>${patient.status === "discharged" ? "已離院" : locationName(patient.location)}</dd></div>
         <div><dt>${["bed_reserved", "moving_bed", "bed"].includes(patient.status) ? "目的床號" : "要去的位置"}</dt><dd>${locationName(patient.destination || (patient.status === "bed" ? patient.location : null))}</dd></div>

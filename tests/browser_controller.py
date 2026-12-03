@@ -51,11 +51,16 @@ def main():
         screen.wait_for_function("window.reaperSamples.some(x => x > 54)", timeout=3600)
         screen.keyboard.up("ArrowRight")
         screen.evaluate("window.sampleReaper = false")
-        settled = screen.wait_for_function("""async () => {
-            const state = await (await fetch("/api/state/dashboard")).json();
-            const motion = state.controller;
-            return state.simulation.clock_ms >= motion.move_at + motion.move_ms && motion;
-        }""", polling=100, timeout=3500).json_value()
+        settled = screen.evaluate("""async () => {
+            const deadline = performance.now() + 3500;
+            while (performance.now() < deadline) {
+                const state = await (await fetch("/api/state/dashboard")).json();
+                const motion = state.controller;
+                if (state.simulation.clock_ms >= motion.move_at + motion.move_ms) return motion;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            throw new Error("Controller movement did not settle");
+        }""")
         screen.wait_for_function("""([x, y]) => {
             const actor = document.querySelector(".grim-reaper");
             return Math.abs(parseFloat(actor.style.left) - x) < .005 &&

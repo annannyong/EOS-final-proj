@@ -40,9 +40,9 @@ function taskCard(task, state) {
     next = {
       assigned: () => form("accept", "<button>接單並前往</button>"),
       en_route: () => task.return_only ? '<p class="muted">前往回收空推床。</p>' :
-        task.verify_arrival && task.phase !== "awaiting_pickup" ? '<p class="muted">前往病患推床位置。</p>' :
+        !task.pickup_ready ? '<p class="muted">等候抵達接人點及完成交接。</p>' :
           form("pickup", "<button>已接到病患</button>"),
-      picked_up: () => task.verify_arrival && task.phase !== "awaiting_delivery" ? '<p class="muted">轉送中。</p>' :
+      picked_up: () => !task.delivery_ready ? '<p class="muted">轉送中。</p>' :
         form("deliver", "<button>確認送達</button>"),
       returning: () => '<p class="muted">病患已交接。空床歸還後，您可承接下一項任務。</p>',
     }[task.status]();
@@ -52,9 +52,10 @@ function taskCard(task, state) {
     next = task.waiting_support ? form("complete", "<button>完成現場支援</button>") :
       '<p class="muted">已就緒，由醫師開始及完成處置。</p>';
   } else if (task.kind === "round" && task.status === "assigned") next = form("accept", "<button>接單並前往巡房</button>");
-  else if (task.kind === "round" && task.status === "en_route") next = form("arrive", "<button>抵達病床並開始巡房</button>");
+  else if (task.kind === "round" && task.status === "en_route")
+    next = form("arrive", `<button ${task.arrival_ready ? "" : "disabled"}>抵達病床並開始巡房</button>`);
   else if (task.status === "assigned") next = form("accept", "<button>接單並出發</button>");
-  else if (task.status === "en_route") next = form("arrive", "<button>已抵達</button>");
+  else if (task.status === "en_route") next = form("arrive", `<button ${task.arrival_ready ? "" : "disabled"}>已抵達</button>`);
   else if (task.kind === "site" && !task.patient) {
     next = form("link", state.nearby.length ?
       `<label>現場病患<select name="patient" required><option value="">請選擇病患</option>
@@ -104,6 +105,9 @@ function roomPanel(state) {
     state.room.location === "OR01" ? "手術" : null;
   const canStart = ["called", "er_arrived", "or_arrived"].includes(patient.status);
   const active = ["consulting", "resuscitating", "surgery"].includes(patient.status);
+  const canTakeover = patient.auto_managed && (canStart || active || (procedure &&
+    ["er_reserved", "or_reserved", "moving_er", "moving_or"].includes(patient.status)));
+  const waitingForStaff = procedure && !(state.room.doctor_ready && state.room.support_ready);
   const action = procedure ?? "看診";
   const outcomes = procedure === "手術" ? '<option value="bed">術後留觀</option>' :
     `<option value="leave">離院</option><option value="bed" ${patient.needs_bed ? "selected" : ""}>等待病床</option>
@@ -115,13 +119,13 @@ function roomPanel(state) {
     ${pill(patientStatus[patient.status], "warn")}</div>
     <p class="muted">目前位置：${locationName(patient.location)}｜症狀：${escapeHtml(patient.symptoms)}</p>
     ${procedure && state.room.nurse ? `<p>支援護理師 ${state.room.nurse}</p>` : ""}
-    ${patient.auto_managed && (canStart || active) ? `<form data-action="visit" data-id="${patient.id}" data-step="takeover">
+    ${canTakeover ? `<form data-action="visit" data-id="${patient.id}" data-step="takeover">
       <button class="secondary">接管診療</button></form>` : ""}
     ${canStart || active ? `<form class="stack" data-action="visit" data-id="${patient.id}" data-step="${canStart ? "start" : "finish"}">
-      ${canStart ? `<button ${procedure && !state.room.support_ready ? "disabled" : ""}>開始${action}</button>` :
+      ${canStart ? `<button ${waitingForStaff ? "disabled" : ""}>開始${action}</button>` :
         `<label>${action}後安排<select name="outcome">${outcomes}</select></label>${urgencyField}<button>完成${action}</button>`}
     </form>` : ""}
-    ${procedure && canStart && !state.room.support_ready ? '<p class="muted">等候護理支援抵達後開始。</p>' : ""}
+    ${waitingForStaff && canStart ? '<p class="muted">等候醫師及支援護理師抵達後開始。</p>' : ""}
   </section>`;
 }
 

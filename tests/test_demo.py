@@ -138,6 +138,12 @@ class DemoTest(unittest.TestCase):
         return patient, case
 
     def action(self, task, action, role=None, client=None, status=200, **fields):
+        guards = {"pickup": ("en_route", "pickup_ready"), "deliver": ("picked_up", "delivery_ready"),
+                  "arrive": ("en_route", "arrival_ready")}
+        if status == 200 and action in guards:
+            phase, ready = guards[action]
+            self.wait_for_dashboard(lambda s: all(t.get(ready) for t in s["tasks"]
+                                    if t["id"] == task["id"] and t["status"] == phase))
         return (client or self.staff).send(f"/api/staff/task/{task['id']}", {
             "instance": self.instance, "role": role or task["nurse"], "lease": task["lease"],
             "action": action, **fields,
@@ -251,6 +257,41 @@ class DemoTest(unittest.TestCase):
         triage = self.start_triage(case, nurse)
         self.action(triage, "complete", level=level, needs_stretcher=True)
         return phone, case
+
+    def test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack(self):
+        _, case = self.prepare_bed()
+        task = self.assigned_transport(case)
+        self.assertFalse(self.case_state(case)["needs_stretcher"])
+        self.action(task, "accept")
+        self.action(task, "pickup", status=409)
+        self.assertEqual(self.case_state(case)["location"], "R2")
+        self.action(task, "pickup")
+        self.action(task, "deliver", status=409)
+        self.assertEqual(self.case_state(case)["status"], "moving_bed")
+        self.action(task, "deliver")
+        _, next_case = self.register()
+        state = self.wait_for_dashboard(lambda s: any(
+            item["id"] == task["nurse"] and (item.get("return_movement") or {}).get("from") == "PARK"
+            for item in s["staff"]))
+        nurse = next(item for item in state["staff"] if item["id"] == task["nurse"])
+        self.assertEqual(nurse["status"], "available")
+        self.assertEqual(nurse["return_trolley"], 1)
+        triage = self.start_triage(next_case, task["nurse"], wait=False)
+        self.assertTrue(triage["from_return"])
+        self.assertEqual(triage["origin"], "PARK")
+
+    def test_stretcher_need_is_recorded_only_when_simulated_triage_completes(self):
+        self.simulation("reset", seed=43, initial=7, interval=30, speed=4)
+        state = self.staff.state()
+        self.assertTrue(all(not p["needs_stretcher"] for p in state["patients"] if p["status"] == "triage"))
+        candidate = next(p for p in state["patients"] if p["code"] == "S07")
+        self.assertGreater(candidate["level"], 1)
+        self.simulation("start")
+        done = self.wait_for_dashboard(lambda s: any(
+            p["id"] == candidate["id"] and p["needs_stretcher"] for p in s["patients"]))
+        patient = next(p for p in done["patients"] if p["id"] == candidate["id"])
+        self.assertIn(patient["status"], {"waiting", "bay_reserved", "moving_bay", "room_reserved", "moving_room"})
+        self.assertGreater(patient["triage_started_at_ms"], 0)
 
     def test_twenty_registrations_and_two_triage_walks(self):
         with ThreadPoolExecutor(max_workers=8) as workers:
@@ -1312,7 +1353,6 @@ class DemoTest(unittest.TestCase):
         self.triage(doctor_case)
         self.visit(doctor_case, "start", doctor="D01")
         _, er_case = self.register()
-        self.triage(er_case, 1)
         _, old = self.register()
         self.triage(old, 5)
         urgent_phone, urgent = self.register()
@@ -1320,6 +1360,7 @@ class DemoTest(unittest.TestCase):
         aid = urgent_phone.send("/api/patient/help", {})
         self.action(aid, "accept")
         self.action(aid, "arrive")
+        self.triage(er_case, 1)
         self.transfer(er_case, "ER01", "moving_er")
         _, fresh = self.register()
         fresh_triage = self.start_triage(fresh)

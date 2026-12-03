@@ -8,6 +8,16 @@ from playwright.sync_api import expect, sync_playwright
 BASE = os.getenv("ER_TEST_URL", "http://127.0.0.1:3000")
 
 
+def wait_for_task(client, task, field, timeout=15):
+    deadline = monotonic() + timeout
+    while monotonic() < deadline:
+        state = client.get(BASE + "/api/state/dashboard").json()
+        if any(item["id"] == task["id"] and item.get(field) for item in state["tasks"]):
+            return
+        sleep(.12)
+    raise AssertionError(f"Task {task['id']} did not reach {field}")
+
+
 def staff_page(context):
     page = context.new_page()
     page.goto(BASE + "/staff")
