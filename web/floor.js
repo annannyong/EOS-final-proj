@@ -15,9 +15,9 @@ const geometry = {
   TRIAGE: { door: [30, 56], point: [30, 80] },
   TR01: { door: [30, 56], turn: [30, 66], point: [26.2, 76] },
   TR02: { door: [30, 56], turn: [30, 66], point: [34, 76] },
-  SUP: { door: [88, 56], point: [83, 68] },
-  OR: { door: [79, 87], turn: [78.5, 87], point: [88, 89] },
-  OR01: { door: [79, 87], turn: [78.5, 87], point: [88, 89] },
+  SUP: { door: [30, 56], turn: [30, 83], point: [30, 90] },
+  OR: { door: [79, 89], turn: [78.5, 89], point: [88, 90] },
+  OR01: { door: [79, 89], turn: [78.5, 89], point: [88, 90] },
   ENTRY: { door: [13, 56], turn: [13, 72], point: [6, 84] },
   EXIT: { door: [13, 56], turn: [13, 72], point: [6, 94] },
   AMB: { door: [96, hallY], point: [96, hallY] },
@@ -25,25 +25,40 @@ const geometry = {
 const homes = [[41, 75], [46, 75], [51, 75], [43, 80], [49, 80], [40, 67], [52, 67], [42, 71], [50, 71]];
 for (let i = 0; i < 10; i++) {
   const y = i < 5 ? 72 : 89;
-  geometry[`B${String(i + 1).padStart(2, "0")}`] = {
-    door: [66, 56], turn: [66, y], point: [58 + (i % 5) * 4.1, y],
-  };
+  const suffix = String(i + 1).padStart(2, "0");
+  geometry[`B${suffix}`] = { door: [66, 56], turn: [66, y], point: [58 + i % 5 * 4.1, y] };
+  const bayY = i < 5 ? 66.5 : 76.5;
+  geometry[`W${suffix}`] = { door: [88, 56], turn: [88, bayY], point: [81.2 + i % 5 * 3.6, bayY] };
+}
+
+const chairs = 20;
+const isBay = code => /^W\d{2}$/.test(code);
+const bedside = code => {
+  const [x, y] = geometry[code].point;
+  return [x, isBay(code) ? y : y - 4];
+};
+
+function seatPoint(seat) {
+  const overflow = seat - chairs;
+  return overflow < 0 ? [4.5 + (seat % 5) * 3.9, 23 + Math.floor(seat / 5) * 5.1] :
+    [4.5 + (overflow % 5) * 3.9, 60.5 + (Math.floor(overflow / 5) % 3) * 4.5 + Math.floor(overflow / 15) * .45];
 }
 
 function inside(code, actor) {
-  if (code === "PARK") return [40 + (actor.cartSlot - 1) * 3, 92];
+  if (code === "PARK") {
+    const slot = (actor.cartSlot || 1) - 1;
+    return [39.8 + (slot % 5) * 3, slot < 5 ? 88.5 : 95];
+  }
   const index = Number(actor.id.slice(1)) - 1;
   if (code === "NS" && actor.type === "nurse") return homes[index];
-  if (code === "SUP" && actor.type === "doctor") return [83 + (index - 3) * 5, 68];
-  if (code === "A" && actor.type === "patient") {
-    const seat = actor.seat ?? (index % 15);
-    return [4.5 + (seat % 5) * 3.9, 26 + (Math.floor(seat / 5) % 3) * 5.5];
-  }
+  if (code === "SUP" && actor.type === "doctor") return [26.2 + (index - 3) * 3.8, 90];
+  if (code === "A" && actor.type === "patient") return seatPoint(actor.seat ?? (index % chairs));
   if (code === "TRIAGE" && actor.type === "patient")
     return [25 + (index % 5) * 2.4, 76 + (Math.floor(index / 5) % 3) * 6];
   if (code === "ENTRY" && actor.type === "patient")
     return [5 + (index % 4) * 2, 80 + (Math.floor(index / 4) % 2) * 7];
   const [x, y] = geometry[code].point;
+  if (isBay(code) && actor.type === "nurse") return [x, y - 3];
   if (/^B\d\d$/.test(code) && actor.type === "nurse") return [x + 1.4, y + 2];
   if (/^B\d\d$/.test(code) && actor.type === "doctor") return [x - 1.6, y - 3];
   if (/^R[123]$|^ER/.test(code) || code === "OR01")
@@ -54,7 +69,8 @@ function inside(code, actor) {
 }
 
 function outward(code, actor, atDoor) {
-  const room = geometry[code];
+  const room = code === "A" && actor.type === "patient" && actor.seat >= chairs ?
+    { door: [13, 56], turn: [13, 60] } : geometry[code];
   const [x, y] = room.door;
   const sideDoor = code === "OR" || code === "OR01";
   const corridor = [sideDoor ? room.turn[0] : x, hallY];
@@ -164,6 +180,14 @@ export function createFloor() {
       </g>
     </svg>`;
   people.append(reaper);
+  for (let i = 0; i < chairs + 15; i++) {
+    const seat = document.createElement("span");
+    const [x, y] = seatPoint(i);
+    seat.className = "waiting-seat";
+    seat.style.left = `${x}%`;
+    seat.style.top = `${y + 1.5}%`;
+    floor.insertBefore(seat, people);
+  }
 
   function updateMotionMode() {
     motionSelect.value = motionMode();
@@ -234,6 +258,7 @@ export function createFloor() {
     cart.dataset.stage = stage;
     cart.dataset.direction = pose.direction || "east";
     cart.classList.toggle("loaded", Boolean(patient));
+    cart.dataset.pose = patient ? "lying" : "empty";
     if (patient) cart.dataset.rider = patient;
     else delete cart.dataset.rider;
     const label = [cart.dataset.trolley, patient].filter(Boolean).join(" · ");
@@ -282,18 +307,24 @@ export function createFloor() {
   function transportRoutes(actor, task) {
     const cartSlot = Number(task.trolley.slice(1));
     const trolley = { ...actor, cartSlot };
-    const patient = actors.get(task.patient) ?? { id: task.patient, type: "patient", seat: (task.patient_id - 1) % 15 };
+    const patient = actors.get(task.patient) ?? { id: task.patient || "P01", type: "patient" };
     const park = inside("PARK", trolley);
-    const [x, y] = geometry[task.destination].point;
-    const bedside = [x, y - 4];
     const approach = outward("PARK", trolley, false);
+    const pickup = task.reuse_trolley || task.return_only ? bedside(task.location) : inside(task.location, patient);
     const patientPath = [...approach, ...outward(task.location, patient, false).reverse()];
-    const loadedPath = [...outward(task.location, patient, false),
-      ...outward(task.destination, patient, false).reverse().slice(0, -1), bedside];
+    const start = outward(task.location, patient, false);
+    start[0] = pickup;
+    const loadedPath = [...start, ...outward(task.destination, patient, false).reverse().slice(0, -1), bedside(task.destination)];
     const fetchPath = task.redirect ? redirectPath(actor, task.redirect, "PARK", false, cartSlot) :
       toRack(actor, task.origin, task.origin_trolley, task.origin_elapsed, cartSlot);
-    const returnPath = [bedside, ...outward(task.destination, patient, false).slice(1), ...approach.reverse()];
-    return { park, fetchPath, patientPath, loadedPath, returnPath };
+    const origin = { ...actor, cartSlot: task.origin_trolley };
+    const meet = task.redirect ? redirectPath(actor, task.redirect, task.location, false, cartSlot) :
+      task.origin_elapsed ? [
+        ...remainingPath(route(origin, task.origin, false, "NS", false), ratio, task.origin_elapsed / state.walk_ms),
+        ...route(origin, "NS", false, task.location, false),
+      ] : route(origin, task.origin, false, task.location, false);
+    const returnPath = [bedside(task.destination), ...outward(task.destination, patient, false).slice(1), ...approach.reverse()];
+    return { park, fetchPath, patientPath, loadedPath, returnPath, pickup, meet };
   }
 
   function timedPath(points, elapsed, paused = false) {
@@ -305,7 +336,7 @@ export function createFloor() {
   function transportNurse(actor, time) {
     const task = actor.task;
     const cart = cartFor(task.trolley);
-    const { park, fetchPath, patientPath, loadedPath, returnPath } = transportRoutes(actor, task);
+    const { park, fetchPath, patientPath, loadedPath, returnPath, pickup, meet } = transportRoutes(actor, task);
     const stateClock = (at, simulated) => clock(time, simulated) - at;
     const paused = simulated => simulated && !state.simulation.running;
     const stageClock = stateClock(task.fetch_at, task.route_simulated);
@@ -313,6 +344,14 @@ export function createFloor() {
     let phase = task.status;
     let aboard;
     let pushing = true;
+    const parked = task.reuse_trolley || task.return_only;
+    const parkedStage = isBay(task.location) ? "occupied_waiting" : "occupied_consultation";
+    function paintWaitingCart() {
+      if (task.reuse_trolley) {
+        riding.add(task.patient);
+        cartPose(cart, { point: pickup }, parkedStage, task.patient);
+      } else cartPose(cart, { point: parked ? pickup : park }, "reserved");
+    }
     if (task.status === "parking_cart") {
       const offset = (task.checkpoint.elapsed_ms - state.walk_ms) / state.walk_ms;
       const position = sample(patientPath, ratio, offset);
@@ -321,10 +360,16 @@ export function createFloor() {
       cartPose(cart, pose, "parking_cart");
     } else if (task.status === "assigned") {
       const last = actor.finishedTask;
-      pose = last && last.kind !== "transport" ? timed(actor, { from: last.location, to: "NS",
+      pose = last && (last.kind !== "transport" || last.parked_delivery) ? timed(actor, {
+        from: last.parked_delivery ? last.destination : last.location, to: "NS",
         at: last.return_at, simulated: last.return_simulated }, time) : { point: actor.homePoint };
       pushing = false;
-      cartPose(cart, { point: park }, "reserved");
+      paintWaitingCart();
+    } else if (parked && ["en_route", "resuming"].includes(task.status)) {
+      pose = timedPath(meet, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated));
+      phase = pose.finished ? "awaiting_pickup" : "to_patient";
+      pushing = false;
+      paintWaitingCart();
     } else if (["en_route", "resuming"].includes(task.status) && stageClock < 0 && !reduceMotion()) {
       pose = timedPath(fetchPath, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated));
       phase = "fetch_cart";
@@ -384,7 +429,7 @@ export function createFloor() {
         nurse.checkpoint.elapsed_ms / state.walk_ms).point : nurse.parking_slot
         ? inside("PARK", { ...actor, cartSlot: nurse.parking_slot }) : inside(nurse.location || "NS", actor);
       actor.homePoint = home;
-      const atDoor = task && !["round", "triage"].includes(task.kind);
+      const atDoor = task && !["round", "waiting_round", "triage"].includes(task.kind);
       const routeActor = { ...actor, cartSlot: task?.origin_trolley };
       const approach = task ? (task.redirect ? redirectPath(actor, task.redirect, task.location, atDoor) :
         task.origin_elapsed && task.kind !== "transport" ?
@@ -399,21 +444,22 @@ export function createFloor() {
       if (task?.handoff && task.status === "arrived") {
         paint(actor, { point: inside(task.location, actor) }, "handoff", "現場急救支援");
       } else if (task?.kind === "triage") {
-        const pose = task.status === "resuming"
-          ? timedPath(approach, clock(time, task.route_simulated) - task.route_at, task.route_simulated && !state.simulation.running)
-          : { point: inside(task.location, actor) };
-        paint(actor, pose, "triaging", task.status === "resuming" ? "恢復檢傷" : "檢傷中");
+        const walking = ["en_route", "resuming"].includes(task.status);
+        const pose = walking ? timedPath(approach, clock(time, task.route_simulated) - task.route_at,
+          task.route_simulated && !state.simulation.running) : { point: inside(task.location, actor) };
+        paint(actor, pose, walking ? "to_triage" : "triaging", walking ? "前往檢傷站" : "檢傷中");
       } else if (task?.status === "assigned") {
         const last = actor.finishedTask;
-        const pose = last && last.kind !== "transport" && !nurse.parking_slot && !nurse.checkpoint ?
-          timed(actor, { from: last.location, to: "NS", at: last.return_at, simulated: last.return_simulated }, time) : { point: home };
+        const pose = last && (last.kind !== "transport" || last.parked_delivery) && !nurse.parking_slot && !nurse.checkpoint ?
+          timed(actor, { from: last.parked_delivery ? last.destination : last.location,
+            to: "NS", at: last.return_at, simulated: last.return_simulated }, time) : { point: home };
         paint(actor, pose, "assigned", "待接單");
       } else if (task && ["en_route", "resuming"].includes(task.status)) {
         const pose = timedPath(approach, clock(time, task.route_simulated) - task.route_at,
           task.route_simulated && !state.simulation.running);
         paint(actor, pose, pose.finished ? "at_door" : "en_route", pose.finished ? "門口等候" : "前往");
-      } else if (task?.kind === "round" && task.status === "arrived") {
-        paint(actor, { point: inside(task.location, actor) }, "rounding", "巡房");
+      } else if (["round", "waiting_round"].includes(task?.kind) && task.status === "arrived") {
+        paint(actor, { point: inside(task.location, actor) }, "rounding", task.kind === "waiting_round" ? "候診巡視" : "巡房");
       } else if (task?.status === "arrived") {
         const elapsed = clock(time, task.arrival_simulated) - task.arrival_at;
         const hasArrival = task.arrival_simulated || task.arrival_at !== 0;
@@ -421,9 +467,10 @@ export function createFloor() {
         const insidePath = route(actor, task.location, true, task.location, false);
         const points = [...remainingPath(approach, ratio, task.route_elapsed / state.walk_ms), ...insidePath];
         paint(actor, { ...sample(points, ratio, progress), moving: progress < 1 && (!task.arrival_simulated || state.simulation.running) }, "arrived", "處理中");
-      } else if (actor.finishedTask && actor.finishedTask.kind !== "transport" && !nurse.parking_slot && !nurse.checkpoint) {
+      } else if (actor.finishedTask && (actor.finishedTask.kind !== "transport" || actor.finishedTask.parked_delivery) &&
+                 !nurse.parking_slot && !nurse.checkpoint) {
         const last = actor.finishedTask;
-        const pose = timed(actor, { from: last.location, to: "NS",
+        const pose = timed(actor, { from: last.parked_delivery ? last.destination : last.location, to: "NS",
           at: last.return_at, simulated: last.return_simulated }, time);
         paint(actor, pose, pose.finished ? "available" : "returning", pose.finished ? "" : "返回");
       } else {
@@ -490,8 +537,18 @@ export function createFloor() {
     for (const resource of state.trolleys) {
       const cart = cartFor(resource.id);
       cart.hidden = resource.status === "disabled";
-      if (resource.status === "available")
+      if (resource.status === "available") {
         cartPose(cart, { point: inside("PARK", { cartSlot: Number(resource.id.slice(1)) }) }, "available");
+      } else if (["occupied_waiting", "occupied_consultation"].includes(resource.status)) {
+        const patient = state.patients.find(p => p.id === resource.patient_id);
+        if (patient) {
+          riding.add(patient.code);
+          cartPose(cart, { point: bedside(resource.location) }, resource.status, patient.code);
+        }
+      } else if (!state.tasks.some(task => task.id === resource.task_id && task.nurse)) {
+        const task = state.tasks.find(task => task.id === resource.task_id);
+        if (task?.return_only) cartPose(cart, { point: bedside(task.location) }, "reserved");
+      }
     }
     nurses(time);
     for (const actor of actors.values()) {
@@ -502,11 +559,12 @@ export function createFloor() {
       actor.element.classList.toggle("reaper-hit", patient && data.id === hit);
       actor.element.classList.toggle("reaper-target", patient && data.id === selected);
       const pose = movement ? timed(actor, movement, time) :
-        { point: inside(actor.type === "doctor" ? actor.home : ["triage", "triaging"].includes(data.status) ? "TRIAGE" : data.location, actor),
+        { point: inside(actor.type === "doctor" ? actor.home : data.location, actor),
           finished: true };
+      if (patient) actor.element.dataset.pose = !pose.finished && !riding.has(actor.id) ? "standing" : data.posture;
       actor.element.hidden = data.status === "disabled" || (data.status === "discharged" && pose.finished) || riding.has(actor.id);
       actor.element.classList.toggle("critical", Boolean(data.needs_er || data.emergency_state));
-      const needsBed = actor.type === "patient" && data.needs_bed &&
+      const needsBed = actor.type === "patient" && (data.needs_bed || data.needs_stretcher) &&
         ["waiting", "called", "consulting", "triaging", "wait_bed", "bed_reserved"].includes(data.status);
       const stage = actor.type === "patient" ? data.status : data.duty || "idle";
       const tag = needsBed ? "需床" : actor.type === "doctor" ?
@@ -555,7 +613,7 @@ export function createFloor() {
     for (const patient of state.patients) {
       const actor = actorFor(patient.code, "patient", patient.simulated);
       actor.data = patient;
-      actor.seat = (patient.id - 1) % 15;
+      actor.seat = patient.seat > 0 ? patient.seat - 1 : (patient.id - 1) % chairs;
       visible.add(actor.id);
     }
     for (const [id, actor] of actors) {

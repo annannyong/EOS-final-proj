@@ -35,18 +35,20 @@
             <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
             <div class="hall service-hall" aria-hidden="true"></div>
             <div id="ambulance-bay" class="ambulance-bay"><i aria-hidden="true"></i>救護車入口</div>
-            <section class="room zone-a" data-location="A"><h3>候診區 A</h3><div class="room-info"></div><div class="seats" aria-hidden="true"></div></section>
+            <section class="room zone-a" data-location="A"><h3>一般坐姿候診 A</h3><div class="room-info"></div><div id="seats" class="seats" aria-hidden="true"></div></section>
             <section class="room zone-r1 exam" data-location="R1"><h3>診療室 1</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
             <section class="room zone-r2 exam" data-location="R2"><h3>診療室 2</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
             <section class="room zone-r3 exam" data-location="R3"><h3>診療室 3</h3><div class="room-info"></div><div class="exam-table" aria-hidden="true"></div></section>
-            <section class="room zone-er exam" data-location="ER"><h3>急救室</h3><div class="room-info"></div><div id="er-slots" class="care-slots"></div></section>
-            <section class="room zone-entry"><h3>自助報到區</h3><a class="self-check-in" href="/patient">手機掛號 ↗</a><span class="entry-label">急診入口</span><span class="exit-label">離院出口</span></section>
+            <section class="room zone-er exam" data-location="ER"><h3>急救室</h3><div class="room-info"></div><div id="er-slots" class="care-slots fixed-beds"></div></section>
+            <section class="room zone-overflow"><h3>等候檢傷／加候區</h3><div id="overflow-seats" class="seats" aria-hidden="true"></div></section>
+            <section class="room zone-entry"><h3>急診掛號入口</h3><a class="self-check-in" href="/patient">手機掛號 ↗</a><span class="entry-label">急診入口</span><span class="exit-label">離院出口</span></section>
             <section class="room zone-triage" data-location="TRIAGE"><h3>檢傷區</h3><div class="room-info"></div><div id="triage-slots" class="care-slots"></div></section>
             <section class="room zone-station" data-location="NS"><h3>護理站</h3><div class="room-info"></div><div class="counter" aria-hidden="true"></div></section>
             <section class="room zone-parking"><h3>推床停放區</h3><div id="parking-slots"></div></section>
             <section class="room zone-beds"><h3>觀察病床</h3><div id="beds" class="beds"></div></section>
-            <section class="room zone-support"><h3>支援待命區</h3></section>
-            <section class="room zone-or" data-location="OR"><h3>手術室 OR01</h3><div class="room-info"></div></section>
+            <section class="room zone-support"><h3>醫師待命區</h3></section>
+            <section class="room zone-waiting-bays"><h3>臥床候診</h3><div id="waiting-bays"></div></section>
+            <section class="room zone-or" data-location="OR"><h3>手術室 OR01</h3><div class="room-info"></div><div id="or-slot" class="care-slots fixed-beds"></div></section>
             <div id="people" class="people" aria-hidden="true"></div>
           </div>
         </div>
@@ -165,7 +167,7 @@
         <label>急救床與醫師<input name="er" type="number" min="1" max="2" required></label>
         <label>檢傷站<input name="triage" type="number" min="1" max="2" required></label>
         <label>留觀病床<input name="beds" type="number" min="4" max="10" required></label>
-        <label>移動推床<input name="trolleys" type="number" min="1" max="5" required></label>
+        <label>移動推床<input name="trolleys" type="number" min="1" max="10" required></label>
         <button>套用資源配置</button>
       </form>
       <form id="emergency-controls" class="simulation-form" hidden>

@@ -1,7 +1,7 @@
 import {
   $, $$, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
   surgeryUrgency, taskStatus,
-  transportPhase, urgentKind,
+  transportPhase, urgentKind, stretcherWait,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
 import { createController } from "./controller.js";
@@ -48,7 +48,7 @@ function roomMarkup(state, byId, alertsAt) {
       const free = state.staff.filter(s => s.kind === "nurse" && s.status === "available").length;
       info.textContent = `${free} 位護理師可派工`;
     } else if (code === "TRIAGE") {
-      info.textContent = `${state.patients.filter(p => p.status === "triage").length} 位待檢傷`;
+      info.textContent = `${state.patients.filter(p => p.status === "triage").length} 位在候診區等叫號`;
     } else {
       const resource = resources.get(code === "OR" ? "OR01" : code);
       const patient = byId.get(resource.patient_id);
@@ -64,8 +64,13 @@ function roomMarkup(state, byId, alertsAt) {
   }
   const roomStates = { available: "可用", disabled: "停用", reserved: "已預留", occupied: "已抵達",
     resuscitating: "急救中", surgery: "手術中" };
-  $("#er-slots").innerHTML = state.resources.filter(room => /^ER0[12]$/.test(room.location)).map(room =>
-    `<div data-care-slot="${room.location}" class="${room.status}"><b>${room.location}</b><small>${roomStates[room.status]}</small></div>`).join("");
+  const fixedBed = room => `<div data-care-slot="${room.location}" data-status="${room.status}" class="${room.status}">
+    <i aria-hidden="true"></i><b>${room.location}</b><small>${roomStates[room.status]}</small></div>`;
+  $("#er-slots").innerHTML = state.resources.filter(room => /^ER0[12]$/.test(room.location)).map(fixedBed).join("");
+  $("#or-slot").innerHTML = state.resources.filter(room => room.location === "OR01").map(fixedBed).join("");
+  $("#waiting-bays").innerHTML = state.waiting_bays.map((bay, i) => `<div data-waiting-bay="${bay.location}"
+    class="bay-slot ${bay.status}" style="--bay-column:${i % 5};--bay-row:${Math.floor(i / 5)}">
+    <b>${bay.location}</b><small>${{ available: "空位", reserved: "預留", occupied: "占用", emergency: "緊急" }[bay.status]}</small></div>`).join("");
   $("#triage-slots").innerHTML = state.triage_stations.map(station =>
     `<div data-care-slot="${station.location}" class="${station.status}"><b>${station.location}</b><small>${station.patient || "—"}</small></div>`).join("");
 
@@ -84,7 +89,7 @@ function roomMarkup(state, byId, alertsAt) {
 
 function displayStage(task) {
   if (["suspended", "parking_cart", "resuming"].includes(task.status)) return taskStatus[task.status];
-  if (task.kind === "triage") return "檢傷中";
+  if (task.kind === "triage") return task.status === "arrived" ? "檢傷中" : "已叫號・前往檢傷";
   if (task.kind === "transport") return (task.waiting_for_trolley ? "等待推床" :
     transportPhase[floor.transportStage(task.nurse) || task.phase]) || taskStatus[task.status];
   return task.status === "en_route" && floor.stage(task.nurse) === "at_door"
@@ -122,7 +127,7 @@ const clinicStages = {
   call_paused: ["暫停叫號", "複診任務進行中"],
 };
 const clinicHolds = {
-  aid: "緊急評估・暫緩叫號", demo: "展示流程・暫緩叫號", transfer: "等待原轉送安全結束",
+  aid: "緊急評估・暫緩叫號", stretcher_wait: "臥床候診準備中", waiting_round: "候診巡視中", demo: "展示流程・暫緩叫號", transfer: "等待原轉送安全結束",
 };
 const erTransfer = {
   waiting_for_er: "等待急救床", waiting_for_dispatch: "等待轉送安排",
@@ -329,13 +334,29 @@ function performanceRows(state) {
   ];
 }
 
+function flowRows(state) {
+  const countPatients = test => state.patients.filter(test).length;
+  const carts = state.trolleys;
+  const countCarts = test => carts.filter(test).length;
+  return [
+    ["等待檢傷", countPatients(p => p.status === "triage")],
+    ["一般坐姿候診", countPatients(p => p.status === "waiting" && p.posture === "sitting")],
+    ["臥床候診", state.waiting_bays.filter(b => ["occupied", "emergency"].includes(b.status)).length],
+    ["等待推床／臥床位", countPatients(p => p.waiting_for_stretcher)],
+    ["等待急救", state.clinic_schedule.queues.er.length],
+    ["空閒推床", countCarts(t => t.status === "available")],
+    ["病患占用推床", countCarts(t => t.status.startsWith("occupied_") || t.status === "transporting" ||
+      t.patient_id && state.patients.some(p => p.id === t.patient_id && p.trolley === t.id))],
+    ["轉送及歸還推床", countCarts(t => ["fetching", "to_patient", "transporting", "returning"].includes(t.status))],
+  ];
+}
+
 function monitoring(state) {
   const urgent = state.tasks.filter(task => urgentKind(task.kind));
   const freeBeds = state.beds.filter(b => b.status === "available").length;
-  const waiting = state.patients.filter(p => ["triage", "triaging", "waiting", "called", "wait_er", "wait_or"].includes(p.status)).length;
   const busyRooms = state.rooms.filter(room => room.patient_id).length;
   $("#metrics").innerHTML = [
-    ["等待檢傷／候診", waiting], ["使用中診間", `${busyRooms} / ${state.capacity.doctors}`],
+    ...flowRows(state), ["使用中診間", `${busyRooms} / ${state.capacity.doctors}`],
     ["系統產生病患", state.attendance.system_generated], ["手機掛號病患", state.attendance.phone_registered],
     ["進行中求助", urgent.length], ["可用床位", `${freeBeds} / ${state.capacity.beds}`],
   ].map(([label, count]) => `<div class="metric">${label}<strong>${count}</strong></div>`).join("");
@@ -541,7 +562,7 @@ $("#export-metrics").addEventListener("click", () => {
   if (!lastState?.online) return;
   const rows = [["指標", "數值"], ["Seed", lastState.simulation.seed], ["模擬速度", lastState.simulation.speed],
     ["到院間隔（模擬秒）", lastState.simulation.interval], ...Object.entries(lastState.capacity),
-    ...performanceRows(lastState), ...lastState.performance.utilization.map((ratio, i) =>
+    ...flowRows(lastState), ...performanceRows(lastState), ...lastState.performance.utilization.map((ratio, i) =>
       [`${usageLabels[i]}使用率`, (ratio * 100).toFixed(1) + "%"])];
   const csv = rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["﻿", csv], { type: "text/csv;charset=utf-8" }));

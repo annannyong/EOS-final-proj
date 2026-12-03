@@ -47,6 +47,7 @@ def main():
                 nurse = next(member["id"] for member in state["staff"]
                              if member["kind"] == "nurse" and member["status"] == "available")
                 task = post(client, f'/api/staff/triage/{patient["id"]}/start', role=nurse, instance=instance)
+                expect(dashboard.locator(f'[data-task="{task["id"]}"]')).to_contain_text("檢傷中", timeout=9000)
                 action(task, "complete", level=level)
                 return phone, patient
 
@@ -96,9 +97,9 @@ def main():
             expect(ranked).to_have_count(0)
             post(client, "/api/demo/resources", nurses=7, doctors=1, er=1, triage=2, beds=10, trolleys=3)
             simulation = dashboard.locator("#simulation-controls")
-            simulation.get_by_label("一般候診 Aging 間隔（秒）").fill("3")
+            simulation.get_by_label("一般候診 Aging 間隔（秒）").fill("9")
             simulation.get_by_role("button", name="套用 Aging 間隔").click()
-            expect(dashboard.locator("#aging-summary")).to_contain_text("每 3 個模擬秒")
+            expect(dashboard.locator("#aging-summary")).to_contain_text("每 9 個模擬秒")
             occupant_phone, occupant = new_patient(3)
             occupant_phone.dispose()
             post(client, f'/api/staff/visit/{occupant["id"]}', role="D01", action="start")
@@ -106,8 +107,8 @@ def main():
             er_phone.dispose()
             old_phone, old = new_patient(5)
             old_row = queue.locator(f'[data-clinic-patient="{old["code"]}"]')
-            expect(old_row).to_contain_text("↑ 1 級", timeout=5000)
-            expect(old_row).to_contain_text("00:04", timeout=2500)
+            expect(old_row).to_contain_text("↑ 1 級", timeout=12000)
+            expect(old_row).to_contain_text("00:09", timeout=2500)
             fresh_phone, fresh = new_patient(3)
             fresh_phone.dispose()
             expect(ranked).to_have_text([fresh["code"], old["code"]])

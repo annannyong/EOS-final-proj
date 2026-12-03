@@ -20,8 +20,8 @@ def trolley_demo(browser, dashboard, nurse, doctor):
     nurse.locator("#role").select_option("N01")
     nurse.get_by_text("P07｜候診區 A").click()
     button(nurse, "開始檢傷").click()
-    expect(patient.get_by_text("檢傷中", exact=True)).to_be_visible()
-    nurse.get_by_label("評估需床").check()
+    expect(patient.get_by_text("檢傷中", exact=True)).to_be_visible(timeout=9000)
+    nurse.get_by_label("看診後可能需要留觀床").check()
     button(nurse, "完成檢傷").click()
     expect(dashboard.locator('[data-patient="P07"]')).to_contain_text("需床")
     button(doctor, "開始看診").click()
@@ -118,6 +118,7 @@ def concurrent_demo(browser, dashboard, nurse):
         expect(phone.locator(".case-id")).to_be_visible()
         case = state()["patients"][-1]
         triage = post(f"/api/staff/triage/{case['id']}/start", role="N01", instance=state()["instance"])
+        expect(dashboard.locator(f'[data-task="{triage["id"]}"]')).to_contain_text("檢傷中", timeout=9000)
         advance(triage, "complete", level=3, needs_bed=True)
         path = f"/api/staff/visit/{case['id']}"
         post(path, role=doctor, action="start")
@@ -135,7 +136,7 @@ def concurrent_demo(browser, dashboard, nurse):
     for task in work:
         advance(task, "deliver")
     expect(dashboard.locator('.trolley[data-stage="returning"]')).to_have_count(2)
-    expect(dashboard.locator('.trolley[data-stage="available"]')).to_have_count(5, timeout=8500)
+    expect(dashboard.locator('.trolley[data-stage="available"]')).to_have_count(10, timeout=8500)
 
 
 def main():

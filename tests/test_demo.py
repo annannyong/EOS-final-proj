@@ -143,9 +143,14 @@ class DemoTest(unittest.TestCase):
             "action": action, **fields,
         }, status)
 
-    def start_triage(self, case, role="N01", client=None, status=200):
-        return (client or self.staff).send(f"/api/staff/triage/{case['id']}/start",
+    def start_triage(self, case, role="N01", client=None, status=200, wait=True):
+        task = (client or self.staff).send(f"/api/staff/triage/{case['id']}/start",
                                           {"role": role, "instance": self.instance}, status)
+        if status == 200 and wait and task["status"] == "en_route":
+            snapshot = self.wait_for_dashboard(lambda s: any(
+                t["id"] == task["id"] and t["status"] == "arrived" for t in s["tasks"]))
+            return next(t for t in snapshot["tasks"] if t["id"] == task["id"])
+        return task
 
     def triage(self, case, level=3, bed=False):
         role = next(n["id"] for n in self.staff.state()["staff"] if n["kind"] == "nurse" and n["status"] == "available")
@@ -178,7 +183,7 @@ class DemoTest(unittest.TestCase):
 
     def resources(self, status=200, **options):
         return self.staff.send("/api/demo/resources", {
-            "nurses": 9, "doctors": 3, "er": 2, "triage": 2, "beds": 10, "trolleys": 5, **options,
+            "nurses": 9, "doctors": 3, "er": 2, "triage": 2, "beds": 10, "trolleys": 10, **options,
         }, status)
 
     def active_task(self, case, kind, location=None):
@@ -225,6 +230,164 @@ class DemoTest(unittest.TestCase):
             "key": key, "action": action, "source": source, "client": client or "ac" * 16,
             "scene": state["scene"], "instance": state["instance"],
         }, status)
+
+    def ward_transfer(self, case, destination):
+        task = self.assigned_transport(case)
+        self.assertEqual(task["destination"], destination)
+        self.action(task, "accept")
+        self.action(task, "pickup", status=409)
+        self.wait_for_dashboard(lambda s: any(
+            t["id"] == task["id"] and t["phase"] == "awaiting_pickup" for t in s["tasks"]))
+        self.action(task, "pickup")
+        self.action(task, "deliver", status=409)
+        self.wait_for_dashboard(lambda s: any(
+            t["id"] == task["id"] and t["phase"] == "awaiting_delivery" for t in s["tasks"]))
+        self.action(task, "deliver")
+        return task
+
+    def request_supine(self, level=3):
+        phone, case = self.register()
+        nurse = next(n["id"] for n in self.staff.state()["staff"] if n["kind"] == "nurse" and n["status"] == "available")
+        triage = self.start_triage(case, nurse)
+        self.action(triage, "complete", level=level, needs_stretcher=True)
+        return phone, case
+
+    def test_twenty_registrations_and_two_triage_walks(self):
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            cases = [case for _, case in workers.map(lambda _: self.register(), range(20))]
+        snapshot = self.staff.state()
+        self.assertEqual({p["seat"] for p in snapshot["patients"]}, set(range(1, 21)))
+        self.assertTrue(all(p["status"] == "triage" and p["location"] == "A" for p in snapshot["patients"]))
+        first = self.start_triage(cases[0], "N01", wait=False)
+        second = self.start_triage(cases[1], "N02", wait=False)
+        self.assertEqual({first["location"], second["location"]}, {"TR01", "TR02"})
+        self.assertEqual(first["status"], "en_route")
+        self.action(first, "complete", status=409, level=3)
+        self.start_triage(cases[2], "N03", status=409)
+        self.wait_for_dashboard(lambda s: all(t["status"] == "arrived" for t in s["tasks"] if t["kind"] == "triage"))
+        patient = self.case_state(cases[0])
+        self.assertEqual(patient["location"], first["location"])
+        self.assertGreaterEqual(patient["triage_started_at_ms"], patient["triage_arrived_at_ms"])
+        self.assertEqual(sum(p["status"] == "triage" for p in self.staff.state()["patients"]), 18)
+
+    def test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed(self):
+        self.resources(doctors=1)
+        _, in_room = self.register()
+        self.triage(in_room)
+        self.visit(in_room, "start", doctor="D01")
+        _, case = self.request_supine()
+        parked = self.ward_transfer(case, "W01")
+        still_waiting = self.case_state(case)
+        self.assertEqual((still_waiting["location"], still_waiting["trolley"], still_waiting["posture"]),
+                         ("W01", parked["trolley"], "lying"))
+        snapshot = self.staff.state()
+        self.assertEqual(snapshot["trolleys"][0]["status"], "occupied_waiting")
+        self.assertTrue(any(n["id"] == parked["nurse"] and n["status"] == "available" for n in snapshot["staff"]))
+        # Occupy the first porter so another nurse must take over the same trolley.
+        bell = self.staff.send("/api/demo/bell", {})
+        if bell["nurse"] != parked["nurse"]:
+            _, blocker = self.register()
+            self.start_triage(blocker, parked["nurse"], wait=False)
+        self.visit(in_room, "finish", doctor="D01")
+        transfer = self.ward_transfer(case, "R1")
+        self.assertTrue(transfer["reuse_trolley"])
+        self.assertNotEqual(parked["nurse"], transfer["nurse"])
+        self.assertEqual(transfer["trolley"], parked["trolley"])
+        self.assertEqual(self.staff.state()["waiting_bays"][0]["status"], "available")
+        self.visit(case, "start", doctor="D01")
+        self.assertEqual(self.staff.state()["trolleys"][0]["status"], "occupied_consultation")
+        self.visit(case, "finish", outcome="bed", doctor="D01")
+        to_bed = self.ward_transfer(case, "B01")
+        self.assertEqual(to_bed["trolley"], parked["trolley"])
+        self.assertIsNone(self.case_state(case)["trolley"])
+        self.assertEqual(self.staff.state()["trolleys"][0]["status"], "returning")
+        self.wait_for_dashboard(lambda s: s["trolleys"][0]["status"] == "available")
+
+    def test_ten_occupied_trolleys_and_next_patient_waits(self):
+        self.resources(doctors=1)
+        self.configure_care(round_interval=180, abnormal_rate=0)
+        self.addCleanup(self.configure_care)
+        _, occupant = self.register()
+        self.triage(occupant)
+        self.visit(occupant, "start", doctor="D01")
+        parked = []
+        for i in range(10):
+            _, case = self.request_supine()
+            parked.append(self.ward_transfer(case, f"W{i + 1:02d}")["trolley"])
+        self.assertEqual(len(set(parked)), 10)
+        _, next_case = self.request_supine()
+        snapshot = self.staff.state()
+        self.assertEqual([t["status"] for t in snapshot["trolleys"]], ["occupied_waiting"] * 10)
+        self.assertEqual(self.case_state(next_case)["waiting_for_stretcher"], "trolley")
+        self.resources(doctors=1, trolleys=9, status=409)
+
+    def test_waiting_round_can_assess_and_handoff_the_same_trolley(self):
+        self.resources(doctors=1)
+        self.configure_care(round_interval=1, abnormal_rate=0)
+        self.addCleanup(self.configure_care)
+        _, occupant = self.register()
+        self.triage(occupant)
+        self.visit(occupant, "start", doctor="D01")
+        _, case = self.request_supine()
+        parked = self.ward_transfer(case, "W01")
+        snapshot = self.wait_for_dashboard(lambda s: any(t["kind"] == "waiting_round" for t in s["tasks"]))
+        patrol = next(t for t in snapshot["tasks"] if t["kind"] == "waiting_round")
+        self.assertEqual((patrol["location"], patrol["priority"]), ("W01", 4))
+        self.action(patrol, "accept")
+        self.action(patrol, "arrive", status=409)
+        time.sleep(1.06)
+        self.action(patrol, "arrive")
+        self.action(patrol, "complete", assessment="critical")
+        self.assertTrue(self.active_task(case, "support")["handoff"])
+        transfer = self.ward_transfer(case, "ER01")
+        self.assertEqual(transfer["trolley"], parked["trolley"])
+
+    def test_reaper_escalates_supine_patient_using_original_cart(self):
+        self.resources(doctors=1, er=1)
+        self.configure_care(round_interval=180, abnormal_rate=0)
+        self.addCleanup(self.configure_care)
+        _, occupant = self.register()
+        self.triage(occupant)
+        self.visit(occupant, "start", doctor="D01")
+        _, critical = self.register()
+        self.triage(critical, 1)
+        self.transfer(critical, "ER01", "moving_er")
+        support = self.active_task(critical, "support", "ER01")
+        self.action(support, "accept")
+        self.action(support, "arrive")
+        self.visit(critical, "start", doctor="D04")
+        phone, case = self.request_supine()
+        original = self.ward_transfer(case, "W01")
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
+        self.key("0")
+        self.key("1")
+        for _ in range(3):
+            choice = self.key("3")
+            if choice["target"] == case["id"]:
+                break
+            time.sleep(.13)
+        self.assertEqual(choice["target"], case["id"])
+        self.key("5")
+        self.wait_for_dashboard(lambda s: math.hypot(
+            (s["controller"]["x"] - 81.2) * 1.6, s["controller"]["y"] - 66.5) < 11)
+        self.assertEqual(self.key("A")["attack_state"], "swinging")
+        self.wait_for_dashboard(lambda s: s["controller"]["hit_patient"] == case["id"])
+        aid = phone.state("patient")["task"]
+        self.action(aid, "accept")
+        self.action(aid, "arrive")
+        self.action(aid, "complete", level=1)
+        state = self.staff.state()
+        self.assertEqual(self.case_state(case)["status"], "wait_er")
+        self.assertEqual(state["waiting_bays"][0]["status"], "emergency")
+        self.assertTrue(any(t["patient_id"] == case["id"] and t["waiting_support"] for t in state["tasks"]
+                            if t["kind"] == "support"))
+        self.assertEqual([cart["id"] for cart in state["trolleys"] if cart["patient_id"] == case["id"]],
+                         [original["trolley"]])
+        self.visit(critical, "finish", outcome="leave", doctor="D04")
+        rescue = self.ward_transfer(case, "ER01")
+        self.assertEqual(rescue["trolley"], original["trolley"])
+        self.assertIsNone(self.case_state(case)["trolley"])
+        self.assertEqual(self.staff.state()["waiting_bays"][0]["status"], "available")
 
     def test_controller_attack_waits_for_hit_and_then_for_medical_assessment(self):
         self.load("consult")
@@ -683,13 +846,15 @@ class DemoTest(unittest.TestCase):
         self.resources(nurses=3, trolleys=1)
         _, patient = self.prepare_bed()
         transfer = self.assigned_transport(patient)
+        waiting = [self.register()[1] for _ in range(2)]
+        phone, _ = self.register()
         self.action(transfer, "accept")
         self.wait_for_dashboard(lambda state: any(t["id"] == transfer["id"] and t.get("phase") == "to_patient"
                                                   for t in state["tasks"]))
-        for role in ("N01", "N02"):
-            _, case = self.register()
-            self.start_triage(case, role)
-        phone, _ = self.register()
+        # Both triage crews have just left for their stations. Waiting for each to arrive
+        # sequentially could make the first assessment eligible for safe preemption.
+        for case, role in zip(waiting, ("N01", "N02")):
+            self.start_triage(case, role, wait=False)
         aid = phone.send("/api/patient/help", {})
         self.assertEqual(aid["status"], "queued")
         snapshot = self.staff.state()
@@ -983,7 +1148,8 @@ class DemoTest(unittest.TestCase):
         self.assertTrue(all(unchanged[t["id"]] == "picked_up" for t in work))
         self.action(work[0], "deliver")
         returning = self.staff.state()
-        self.assertTrue(all(t["status"] == "in_use" for t in returning["trolleys"][:3]))
+        self.assertEqual({t["id"]: t["status"] for t in returning["trolleys"][:3]},
+                         {task["trolley"]: "returning" if i == 0 else "transporting" for i, task in enumerate(work)})
         self.assertTrue(any(t["status"] == "returning" for t in returning["tasks"]))
         self.action(triage, "complete", level=3)
         self.action(aid, "accept")

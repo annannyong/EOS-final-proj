@@ -51,10 +51,20 @@ def main():
         screen.wait_for_function("window.reaperSamples.some(x => x > 54)", timeout=3600)
         screen.keyboard.up("ArrowRight")
         screen.evaluate("window.sampleReaper = false")
-        screen.wait_for_timeout(450)
+        settled = screen.wait_for_function("""async () => {
+            const state = await (await fetch("/api/state/dashboard")).json();
+            const motion = state.controller;
+            return state.simulation.clock_ms >= motion.move_at + motion.move_ms && motion;
+        }""", polling=100, timeout=3500).json_value()
+        screen.wait_for_function("""([x, y]) => {
+            const actor = document.querySelector(".grim-reaper");
+            return Math.abs(parseFloat(actor.style.left) - x) < .005 &&
+                Math.abs(parseFloat(actor.style.top) - y) < .005;
+        }""", arg=settled["to"])
         end = coordinates(reaper)
         screen.wait_for_timeout(350)
         assert coordinates(reaper) == end
+        assert context.request.get(BASE + "/api/state/dashboard").json()["controller"]["move_at"] == settled["move_at"]
 
         def press(key, label):
             screen.keyboard.press(key)

@@ -128,6 +128,7 @@ class TaskAction(RoleAction):
     patient: int = Field(default=0, ge=0)
     level: int = Field(default=0, ge=0, le=5)
     needs_bed: bool = False
+    needs_stretcher: bool = False
     needs_er: bool = False
     assessment: Literal["none", "stable", "mild", "review", "critical"] = "none"
 
@@ -197,7 +198,7 @@ class Resources(BaseModel):
     er: int = Field(ge=1, le=2)
     triage: int = Field(ge=1, le=2)
     beds: int = Field(ge=4, le=10)
-    trolleys: int = Field(ge=1, le=5)
+    trolleys: int = Field(ge=1, le=10)
 
 
 def require_staff(session, role=None, allowed=ROLES):
@@ -261,7 +262,7 @@ def project(state, view, session, role=None):
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
                   "simulation", "attendance", "statistics", "capacity", "emergencies",
-                  "triage_stations", "observation_queue", "performance", "care_settings", "care_statistics")
+                  "triage_stations", "waiting_bays", "observation_queue", "performance", "care_settings", "care_statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
@@ -408,7 +409,7 @@ async def task_action(task_id: int, body: TaskAction, request: Request):
     require_staff(request.session, body.role, NURSES)
     value = body.patient if body.action == "link" else body.level
     return await core("TASK", body.role, task_id, body.lease,
-                      body.action, value, int(body.needs_bed), body.instance, int(body.needs_er), body.assessment)
+                      body.action, value, int(body.needs_bed), body.instance, int(body.needs_er), body.assessment, int(body.needs_stretcher))
 
 
 @app.post("/api/staff/triage/{patient_id}/start")

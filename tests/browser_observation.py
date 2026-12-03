@@ -23,7 +23,7 @@ def main():
         dashboard.goto(BASE + "/dashboard")
         expect(dashboard.locator("#transport")).to_have_text("WebSocket 已連線")
         expect(dashboard.locator("[data-nurse]")).to_have_count(9)
-        expect(dashboard.locator("[data-trolley]")).to_have_count(5)
+        expect(dashboard.locator("[data-trolley]")).to_have_count(10)
         post(context.request, "/api/demo/care/settings", round_interval=1, round_min=1, round_max=1,
              observation_min=60, observation_max=60, postoperative_min=90, postoperative_max=90,
              abnormal_rate=0, surgery_rate=0)
@@ -42,6 +42,7 @@ def main():
         staff.get_by_role("button", name="接單並前往").click()
         staff.get_by_role("button", name="已接到病患").click()
         staff.get_by_role("button", name="確認送達").click()
+        expect(dashboard.locator('[data-patient="P07"]')).to_have_attribute("data-pose", "lying")
         row = dashboard.locator('[data-observation-bed="B01"]')
         expect(row).to_contain_text("D02")
         expect(phone.get_by_text("主責醫師", exact=True).locator("..")).to_contain_text("D02")
@@ -75,7 +76,7 @@ def main():
         expect(dashboard.locator('[data-clinic-room="R2"]')).to_contain_text("可診療", timeout=9000)
         expect(row).to_contain_text("D02")
         assert not errors, errors
-    print("Chromium：九位護理師、五張推床、N09 到床巡房、手機主責醫師、D02 複診步行與回診間通過")
+    print("Chromium：九位護理師、十張推床、N09 到床巡房、手機主責醫師、D02 複診步行與回診間通過")
 
 
 if __name__ == "__main__":

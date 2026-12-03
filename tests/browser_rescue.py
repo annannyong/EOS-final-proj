@@ -67,6 +67,7 @@ def main():
                 expect(cart).to_contain_text("P07")
                 staff.get_by_role("button", name="確認送達").click()
                 expect(cart).to_have_attribute("data-stage", "returning")
+                expect(dashboard.locator('[data-patient="P07"]')).to_have_attribute("data-pose", "lying")
 
             def treatment(location, doctor, name, outcome):
                 support = find_task("support", location)

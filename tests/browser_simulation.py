@@ -31,7 +31,8 @@ def follow(page, selector):
 def verify_corridor(path, left, right, start_y):
     assert len(path) >= 4, path
     assert any(isclose(y, 49, abs_tol=.05) and left < x < right for x, y in path), path[::10]
-    assert all(42 - .1 <= y <= start_y + .1 for _, y in path), path[::10]
+    assert any(x < 23 and y < 41 for x, y in path), path[::10]
+    assert all(y <= start_y + .1 and (y >= 41.9 or x < 23) for x, y in path), path[::10]
 
 
 def register(browser):
@@ -149,7 +150,7 @@ def check_simulation(browser, page, nurse):
     follow(page, '[data-doctor="D04"]')
     expect(support).not_to_have_class(WALKING, timeout=6000)
     assert coordinates(support) == [83.5, 23]
-    crossing = [(x, y) for x, y in page.evaluate("window.routeSamples") if 42 < y < 56]
+    crossing = [(x, y) for x, y in page.evaluate("window.routeSamples") if 42 < y < 49]
     assert len(crossing) >= 4 and all(isclose(x, 88, abs_tol=.1) for x, _ in crossing), crossing
     expect(page.locator('[data-clinic-room="ER01"]')).to_contain_text("D04")
     expect(page.locator("#resources")).to_contain_text("醫師")

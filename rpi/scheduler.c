@@ -25,18 +25,20 @@
 #define CLINIC_ROOMS (ROOMS + PROCEDURES)
 #define TRIAGE_STATIONS 2
 #define BEDS 10
-#define TROLLEYS 5
+#define TROLLEYS 10
+#define WAITING_BAYS 10
+#define WAITING_SEATS 20
 #define CARE_EVENTS 32
 #define CARE_ARCHIVE 48
 #define REVIEW_DELEGATION_MS 15000
 #define SYMPTOMS 481
 #define OWNER_SIZE 65
 
-enum location { WAIT_A, ROOM_1, ROOM_2, ROOM_3, RESUS, SURGERY, STATION, BED_1, ENTRY = BED_1 + BEDS, TRIAGE_DESK, AMBULANCE_BAY, EXIT, SUPPORT, PARKING, ER_1, ER_2, OR_1, TR_1, TR_2 };
+enum location { WAIT_A, ROOM_1, ROOM_2, ROOM_3, RESUS, SURGERY, STATION, BED_1, ENTRY = BED_1 + BEDS, TRIAGE_DESK, AMBULANCE_BAY, EXIT, SUPPORT, PARKING, ER_1, ER_2, OR_1, TR_1, TR_2, WB_1 };
 enum patient_status { TRIAGE, WAITING, CALLED, CONSULTING, WAIT_BED, IN_BED, DISCHARGED, TRIAGING, BED_RESERVED, MOVING_BED, WAIT_ER, ER_RESERVED, MOVING_ER, ER_ARRIVED,
                       RESUSCITATING, WAIT_OR, OR_RESERVED, MOVING_OR, OR_ARRIVED, OPERATING,
-                      WAIT_RECOVERY, RECOVERY, ROOM_RESERVED, MOVING_ROOM };
-enum kind { AID, ON_SITE, ESCORT, TRIAGE_WORK, TRANSPORT, CLINICAL_SUPPORT, ROUND, NURSING_HELP };
+                      WAIT_RECOVERY, RECOVERY, ROOM_RESERVED, MOVING_ROOM, BAY_RESERVED, MOVING_BAY };
+enum kind { AID, ON_SITE, ESCORT, TRIAGE_WORK, TRANSPORT, CLINICAL_SUPPORT, ROUND, NURSING_HELP, WAITING_ROUND };
 enum progress { QUEUED, ASSIGNED, EN_ROUTE, ARRIVED, PICKED_UP, RETURNING, PARKING_CART, RESUMING, SUSPENDED, DONE };
 enum source { MOBILE, GPIO, DEMO_BUTTON, SIMULATOR, SCENARIO, STAFF, DASHBOARD, REAPER, CONTROLLER };
 enum waiting_kind { GENERAL_WAIT, ER_WAIT, OR_WAIT, WAITING_KINDS };
@@ -93,7 +95,9 @@ struct patient {
     char owner[OWNER_SIZE];
     char symptoms[SYMPTOMS];
     enum patient_status status;
-    int location, destination, level, demo_after_visit;
+    int location, destination, level, demo_after_visit, seat, trolley;
+    bool needs_stretcher;
+    int64_t triage_arrived_at, triage_started_at, waiting_round_due;
     bool needs_bed, needs_er, needs_surgery, simulated, ambulance, auto_managed, staff_managed;
     enum patient_status previous_care;
     bool waiting_support_requested, force_er_on_help, completed_care, demo_surgery;
@@ -140,6 +144,7 @@ struct task {
     int64_t suspended_at, remaining_ms, safe_at;
     struct checkpoint redirect, checkpoint;
     bool parking_simulated, cancel_after_park, waiting_support, handoff;
+    bool reuse_trolley, return_only, parked_delivery;
     enum source source;
     int64_t created, assigned, accepted, arrived, finished;
     int64_t route_at, arrival_at, route_elapsed, return_at, due, assigned_sim;
@@ -176,7 +181,8 @@ static struct {
     int64_t room_busy[CLINIC_ROOMS], room_total[CLINIC_ROOMS];
     int64_t triage_busy[TRIAGE_STATIONS], triage_total[TRIAGE_STATIONS];
 } usage;
-static int rooms[ROOMS], beds[BEDS], trolleys[TROLLEYS], procedures[PROCEDURES];
+/* Positive trolley owners are task IDs. Negative owners are patients in a bay or room. */
+static int rooms[ROOMS], beds[BEDS], trolleys[TROLLEYS], procedures[PROCEDURES], waiting_bays[WAITING_BAYS];
 static struct doctor_work doctor_jobs[CLINIC_ROOMS + 1];
 static struct movement doctor_movement[CLINIC_ROOMS + 1];
 static struct {
@@ -200,6 +206,7 @@ static void follow_up_tick(void);
 static void cancel_follow_up(struct patient *p);
 static void prioritize_procedures(void);
 static void finish_returns(void);
+static void fill_waiting_bays(void);
 static void complete_task(struct task *task, bool automated);
 static const char *configure_resources(char **args);
 static struct movement support_movement[PROCEDURES];
@@ -252,22 +259,25 @@ static char instance[64];
 
 static const char *const locations[] = {
     "A", "R1", "R2", "R3", "ER", "OR", "NS", "B01", "B02", "B03", "B04", "B05",
-    "B06", "B07", "B08", "B09", "B10", "ENTRY", "TRIAGE", "AMB", "EXIT", "SUP", "PARK", "ER01", "ER02", "OR01", "TR01", "TR02"
+    "B06", "B07", "B08", "B09", "B10", "ENTRY", "TRIAGE", "AMB", "EXIT", "SUP", "PARK", "ER01", "ER02", "OR01", "TR01", "TR02",
+    "W01", "W02", "W03", "W04", "W05", "W06", "W07", "W08", "W09", "W10"
 };
 static const char *const location_names[] = {
     "候診區 A", "診療室 1", "診療室 2", "診療室 3", "急救室", "手術室", "護理站",
     "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10",
     "急診入口", "檢傷區", "救護車入口", "出口", "支援待命區", "推床停放區", "急救床 ER01", "急救床 ER02", "手術室 OR01",
-    "檢傷站 TR01", "檢傷站 TR02"
+    "檢傷站 TR01", "檢傷站 TR02",
+    "臥床候診 W01", "臥床候診 W02", "臥床候診 W03", "臥床候診 W04", "臥床候診 W05",
+    "臥床候診 W06", "臥床候診 W07", "臥床候診 W08", "臥床候診 W09", "臥床候診 W10"
 };
 static const char *const statuses[] = {
     "triage", "waiting", "called", "consulting", "wait_bed", "bed", "discharged", "triaging", "bed_reserved", "moving_bed",
     "wait_er", "er_reserved", "moving_er", "er_arrived", "resuscitating",
     "wait_or", "or_reserved", "moving_or", "or_arrived", "surgery",
-    "wait_recovery", "recovery", "room_reserved", "moving_room"
+    "wait_recovery", "recovery", "room_reserved", "moving_room", "bay_reserved", "moving_bay"
 };
-static const char *const kinds[] = { "aid", "site", "escort", "triage", "transport", "support", "round", "nursing_help" };
-static const char *const kind_names[] = { "緊急評估", "現場求助", "一般帶位", "檢傷", "推床", "醫療支援", "留觀巡房", "一般護理求助" };
+static const char *const kinds[] = { "aid", "site", "escort", "triage", "transport", "support", "round", "nursing_help", "waiting_round" };
+static const char *const kind_names[] = { "緊急評估", "現場求助", "一般帶位", "檢傷", "推床", "醫療支援", "留觀巡房", "一般護理求助", "臥床候診巡視" };
 static const char *const conditions[] = {"stable", "mild", "review", "critical"};
 static const char *const doctor_duties[] = {
     "idle", "follow_up_pending", "moving_to_bed", "follow_up_arrived", "follow_up", "returning"
@@ -280,7 +290,7 @@ static const int rescue_order[NURSES] = { 6, 7, 3, 4, 5, 8, 9, 1, 2 };
 static const int surgery_order[NURSES] = { 8, 7, 6, 3, 4, 5, 9, 1, 2 };
 static const int round_order[NURSES] = { 9, 3, 4, 5, 8, 6, 7, 1, 2 };
 static const int support_order[NURSES] = { 7, 6, 8, 3, 4, 5, 9, 1, 2 };
-static const int call_order[CLINIC_ROOMS] = { ROOM_2, ROOM_1, ROOM_3, ER_1, ER_2, OR_1 };
+static const int call_order[CLINIC_ROOMS] = { ER_1, ER_2, OR_1, ROOM_2, ROOM_1, ROOM_3 };
 static const int clinic_locations[CLINIC_ROOMS] = { ROOM_1, ROOM_2, ROOM_3, ER_1, ER_2, OR_1 };
 static char case_prefix(const struct patient *p);
 
@@ -431,6 +441,23 @@ static struct patient *patient_by_owner(const char *owner)
     return NULL;
 }
 
+static void assign_seat(struct patient *p)
+{
+    bool taken[PATIENTS] = {0};
+    for (int i = 0; i < PATIENTS; ++i) {
+        const struct patient *other = &patients[i];
+        if (other != p && other->id && other->status != DISCHARGED &&
+            other->location == WAIT_A && other->seat > 0)
+            taken[other->seat - 1] = true;
+    }
+    for (int i = 0; i < PATIENTS; ++i) {
+        if (!taken[i]) {
+            p->seat = i + 1;
+            return;
+        }
+    }
+}
+
 static struct patient *new_patient(const char *owner, const char *symptoms, int location)
 {
     for (int i = 0; i < PATIENTS; ++i) {
@@ -439,6 +466,7 @@ static struct patient *new_patient(const char *owner, const char *symptoms, int 
             .id = ++next_case, .number = next_number++, .registered = now,
             .started = -1, .visit_finished = -1, .location = location, .destination = -1
         };
+        if (location == WAIT_A) assign_seat(&patients[i]);
         snprintf(patients[i].owner, OWNER_SIZE, "%s", owner);
         snprintf(patients[i].symptoms, SYMPTOMS, "%s", symptoms);
         return &patients[i];
@@ -597,13 +625,18 @@ static struct task *new_task(enum kind kind, int location, int patient, enum sou
 static bool in_transport(const struct patient *p)
 {
     return p->status == MOVING_BED || p->status == MOVING_ER ||
-           p->status == MOVING_OR || p->status == MOVING_ROOM;
+           p->status == MOVING_OR || p->status == MOVING_ROOM || p->status == MOVING_BAY;
 }
 
 static bool reserved_transport(const struct patient *p)
 {
     return p->status == BED_RESERVED || p->status == ER_RESERVED ||
-           p->status == OR_RESERVED || p->status == ROOM_RESERVED;
+           p->status == OR_RESERVED || p->status == ROOM_RESERVED || p->status == BAY_RESERVED;
+}
+
+static bool bay_location(int location)
+{
+    return location >= WB_1 && location < WB_1 + WAITING_BAYS;
 }
 
 static bool er_bed(int location)
@@ -643,8 +676,17 @@ static const struct task *triage_at(int location)
 {
     for (int i = 0; i < TASKS; ++i) {
         const struct task *task = &tasks[i];
-        if (task->id && task->kind == TRIAGE_WORK && task->location == location && task->nurse &&
+        if (task->id && task->kind == TRIAGE_WORK && task->location == location &&
             task->progress != DONE) return task;
+    }
+    return NULL;
+}
+
+static const struct patient *triage_patient(int station)
+{
+    for (int i = 0; i < PATIENTS; ++i) {
+        const struct patient *p = &patients[i];
+        if (p->id && p->location == station && !in_transport(p) && p->status != DISCHARGED) return p;
     }
     return NULL;
 }
@@ -652,7 +694,7 @@ static const struct task *triage_at(int location)
 static int free_triage(void)
 {
     for (int i = 0; i < enabled_triage; ++i)
-        if (!triage_at(TR_1 + i)) return TR_1 + i;
+        if (!triage_at(TR_1 + i) && !triage_patient(TR_1 + i)) return TR_1 + i;
     return -1;
 }
 
@@ -663,9 +705,23 @@ static int available_trolley(void)
     return 0;
 }
 
+static int transfer_approach_ms(const struct task *task)
+{
+    return (task->reuse_trolley || task->return_only ? 1 : 2) * walk_ms;
+}
+
+static int trolley_for_task(const struct task *task, const struct patient *p)
+{
+    if (task->return_only) return task->trolley;
+    if (p && p->trolley) return trolleys[p->trolley - 1] == -p->id ? p->trolley : 0;
+    return available_trolley();
+}
+
 static void free_trolley(struct task *task)
 {
-    if (task->trolley) trolleys[task->trolley - 1] = 0;
+    if (!task->trolley || trolleys[task->trolley - 1] != task->id) return;
+    const struct patient *p = patient_by_id(task->patient);
+    trolleys[task->trolley - 1] = p && p->trolley == task->trolley ? -p->id : 0;
 }
 
 static void assign(struct task *task, int nurse)
@@ -692,13 +748,13 @@ static int priority(const struct task *task)
     if (urgent(task->kind)) return p && p->needs_er && p->status != TRIAGE && p->status != TRIAGING ? 0 : 1;
     if (task->kind == ROUND && p && p->observation.overdue) return 2;
     if (task->kind == TRIAGE_WORK && p && p->level > 0 && p->level <= 2) return 2;
-    return task->kind == ESCORT ? 4 : 3;
+    return task->kind == ESCORT || task->kind == WAITING_ROUND || task->return_only ? 4 : 3;
 }
 
 static const int *nurse_preference(const struct task *task)
 {
     if (!task || task->kind == TRIAGE_WORK) return triage_order;
-    if (task->kind == ROUND) return round_order;
+    if (task->kind == ROUND || task->kind == WAITING_ROUND) return round_order;
     if ((task->kind == CLINICAL_SUPPORT && task->location == OR_1) ||
         (task->kind == TRANSPORT && (task->bed == OR_1 || task->location == OR_1))) return surgery_order;
     if (task->kind == CLINICAL_SUPPORT || (task->kind == TRANSPORT && priority(task) == 0)) return support_order;
@@ -736,10 +792,10 @@ static void remember_interruption(struct task *task, const struct task *next)
         task->checkpoint = (struct checkpoint){
             .from = task->origin, .to = task->location, .trolley = task->trolley,
             .origin_trolley = task->origin_trolley, .origin_elapsed = task->origin_elapsed,
-            .elapsed = elapsed, .active = true, .transport = task->kind == TRANSPORT,
-            .bedside = task->kind == ROUND
+            .elapsed = elapsed, .active = true, .transport = task->kind == TRANSPORT && !task->reuse_trolley,
+            .bedside = task->kind == ROUND || task->kind == WAITING_ROUND
         };
-        int64_t remaining = (task->kind == TRANSPORT ? 2 : 1) * walk_ms - elapsed;
+        int64_t remaining = (task->kind == TRANSPORT ? transfer_approach_ms(task) : walk_ms) - elapsed;
         task->remaining_ms = remaining > 0 ? remaining : 0;
     } else if (task->kind == ROUND && task->progress == ARRIVED) {
         int64_t elapsed = care_time(task->arrival_simulated) - task->arrival_at;
@@ -760,7 +816,7 @@ static void suspend_task(struct task *task, bool parked)
         nurse_checkpoint[nurse] = (struct checkpoint){0};
     } else if (task->checkpoint.active) {
         nurse_checkpoint[nurse] = task->checkpoint;
-    } else if (task->kind == TRIAGE_WORK || task->kind == ROUND) {
+    } else if (task->kind == TRIAGE_WORK || task->kind == ROUND || task->kind == WAITING_ROUND) {
         nurse_place[nurse] = task->location;
     }
     free_trolley(task);
@@ -790,17 +846,17 @@ static struct task *preemptible_task(const struct task *next)
     const int *order = nurse_preference(next);
     for (int i = 0; i < NURSES; ++i) {
         struct task *task = nurse_task(order[i]);
-        if (!task || task->handoff || priority(task) <= priority(next) || priority(task) < 2) continue;
+        if (!task || task->handoff || task->return_only || priority(task) <= priority(next) || priority(task) < 2) continue;
         if (task->progress == ASSIGNED) return task;
-        if (task->progress == EN_ROUTE && !task->redirect.active) {
-            if (task->kind == ESCORT || task->kind == ROUND || task->kind == NURSING_HELP || travel_elapsed(task) < walk_ms) {
+        if (task->progress == EN_ROUTE && task->kind != TRIAGE_WORK && !task->redirect.active) {
+            if (task->kind == ESCORT || task->kind == ROUND || task->kind == WAITING_ROUND || task->kind == NURSING_HELP || task->reuse_trolley || travel_elapsed(task) < walk_ms) {
                 if (!moving) moving = task;
             } else if (task->kind == TRANSPORT && !parking) parking = task;
         }
         if (task->kind == TRIAGE_WORK && task->progress == ARRIVED &&
             (task->arrival_simulated ? sim.clock : now) - task->arrival_at >= 1200 && !moving)
             moving = task;
-        if (task->kind == ROUND && task->progress == ARRIVED && !moving)
+        if ((task->kind == ROUND || task->kind == WAITING_ROUND) && task->progress == ARRIVED && !moving)
             moving = task;
     }
     return moving ? moving : parking;
@@ -816,9 +872,11 @@ static void dispatch(void)
             const struct task *rescue = task_by_id(task->interrupted_by);
             if (task->progress == SUSPENDED && rescue && rescue->progress != DONE) continue;
             const struct patient *p = patient_by_id(task->patient);
-            if (p && in_transport(p) && (urgent(task->kind) || task->kind == NURSING_HELP)) continue;
-            if (task->kind == TRANSPORT && (!available_trolley() || active_aid(task->patient))) continue;
-            if (task->kind == TRIAGE_WORK && free_triage() < 0) continue;
+            if (p && (in_transport(p) || (p->status == TRIAGING && p->destination >= TR_1)) &&
+                (urgent(task->kind) || task->kind == NURSING_HELP)) continue;
+            if (task->kind == TRANSPORT && (!trolley_for_task(task, p) || active_aid(task->patient))) continue;
+            if (task->kind == WAITING_ROUND && (!p || !bay_location(p->location) || active_transfer(p->id))) continue;
+            if (task->kind == TRIAGE_WORK && task->progress != SUSPENDED && free_triage() < 0) continue;
             int rank = priority(task);
             struct task **head = &queues[rank];
             const struct patient *other = *head ? patient_by_id((*head)->patient) : NULL;
@@ -846,7 +904,7 @@ static void dispatch(void)
                     report->at[INTERRUPTED] = now;
                 }
                 ++stats[next->source == SIMULATOR].preempted;
-                if (replaced->kind == TRANSPORT && replaced->progress == EN_ROUTE &&
+                if (replaced->kind == TRANSPORT && !replaced->reuse_trolley && replaced->progress == EN_ROUTE &&
                     replaced->checkpoint.elapsed >= walk_ms) {
                     park_for_interruption(replaced);
                     continue;
@@ -855,16 +913,10 @@ static void dispatch(void)
             }
             bool resume = next->progress == SUSPENDED;
             if (next->kind == TRANSPORT) {
-                next->trolley = available_trolley();
+                const struct patient *p = patient_by_id(next->patient);
+                next->trolley = trolley_for_task(next, p);
+                next->reuse_trolley = p && p->trolley == next->trolley;
                 trolleys[next->trolley - 1] = next->id;
-            }
-            if (next->kind == TRIAGE_WORK) {
-                next->location = free_triage();
-                struct patient *p = patient_by_id(next->patient);
-                if (p && p->location != next->location) {
-                    move_patient(p, p->location, false, next->location, false);
-                    p->location = next->location;
-                }
             }
             assign(next, nurse);
             if (resume) {
@@ -945,15 +997,26 @@ static int effective_priority(int level, int64_t elapsed)
     return boost >= level - 2 ? 2 : level - (int)boost;
 }
 
+static bool priority_bay_redirect(const struct patient *p)
+{
+    const struct task *task = active_transfer(p->id);
+    return p->needs_er && p->status == BAY_RESERVED && task && bay_location(task->bed) &&
+           task->progress <= EN_ROUTE;
+}
+
 static struct waiting_queue collect_waiting(enum waiting_kind kind)
 {
     struct waiting_queue queue = {0};
     for (int i = 0; i < PATIENTS; ++i) {
         struct patient *p = &patients[i];
-        if (!p->id || p->status != queue_status[kind]) continue;
+        bool bay_transfer = p->status == BAY_RESERVED || p->status == MOVING_BAY;
+        if (!p->id || (p->status != queue_status[kind] &&
+            !(bay_transfer && p->waits[kind].active))) continue;
         const struct patient *demo_visit = patient_by_id(p->demo_after_visit);
         const char *hold = active_aid(p->id) ? "aid" :
-                           active_transfer(p->id) ? "transfer" :
+                           active_transfer(p->id) && !(kind == ER_WAIT && priority_bay_redirect(p)) ? "transfer" :
+                           kind == GENERAL_WAIT && p->needs_stretcher && !p->trolley ? "stretcher_wait" :
+                           active_patient_task(p->id, WAITING_ROUND) ? "waiting_round" :
                            demo_visit && demo_visit->status == CONSULTING ? "demo" : NULL;
         const struct queue_wait *wait = &p->waits[kind];
         int64_t elapsed = queue_elapsed(wait);
@@ -980,10 +1043,6 @@ static void call_patient(struct patient *p, int destination)
     int from = p->movement.active ? p->movement.to : p->location;
     leave_waiting(p, GENERAL_WAIT);
     p->status = CALLED;
-    if (from == WAIT_A && (p->movement.from == TRIAGE_DESK ||
-         (p->movement.from >= TR_1 && p->movement.from <= TR_2)) &&
-        p->movement.at == (p->movement.simulated ? sim.clock : now))
-        from = p->movement.from;
     p->destination = destination;
     p->due = sim.clock + walk_ms;
     move_patient(p, from, false, destination, true);
@@ -995,6 +1054,7 @@ static int *occupancy(int location)
     if (location >= ROOM_1 && location <= ROOM_3) return &rooms[location - ROOM_1];
     if (specialist_location(location)) return &procedures[procedure_slot(location)];
     if (location >= BED_1 && location < BED_1 + BEDS) return &beds[location - BED_1];
+    if (bay_location(location)) return &waiting_bays[location - WB_1];
     return NULL;
 }
 
@@ -1002,7 +1062,7 @@ static const struct task *active_transfer(int patient)
 {
     for (int i = 0; i < TASKS; ++i) {
         const struct task *task = &tasks[i];
-        if (task->id && task->patient == patient && task->kind == TRANSPORT &&
+        if (task->id && task->patient == patient && task->kind == TRANSPORT && !task->return_only &&
             task->progress != DONE && task->progress != RETURNING) return task;
     }
     return NULL;
@@ -1018,18 +1078,27 @@ static bool ready_for_pickup(const struct task *task, const struct patient *p)
 {
     const struct task *handoff = handoff_task(p->id);
     return !active_aid(p->id) && !on_site_support(p) && !p->follow_up.requested_at &&
-        (!handoff || (handoff->progress == ARRIVED && travel_elapsed(task) >= 2 * walk_ms));
+        (!handoff || (handoff->progress == ARRIVED && travel_elapsed(task) >= transfer_approach_ms(task)));
 }
 
 static bool reserve_transfer(struct patient *p, int destination)
 {
-    if (active_transfer(p->id)) return false;
-    struct task *task = new_task(TRANSPORT, p->location, p->id, p->simulated ? SIMULATOR : STAFF);
+    const struct task *existing = active_transfer(p->id);
+    if (existing && !(er_bed(destination) && priority_bay_redirect(p))) return false;
+    struct task *task = existing ? task_by_id(existing->id) :
+        new_task(TRANSPORT, p->location, p->id, p->simulated ? SIMULATOR : STAFF);
     if (!task) return false;
-    task->auto_managed = p->auto_managed;
+    if (existing) {
+        waiting_bays[task->bed - WB_1] = 0;
+    } else task->auto_managed = p->auto_managed;
     task->bed = destination;
     *occupancy(destination) = p->id;
     p->destination = destination;
+    if (bay_location(destination)) {
+        p->status = BAY_RESERVED;
+        record_event("reservation", "%s 已為 %c%02d 預留", locations[destination], case_prefix(p), p->number);
+        return true;
+    }
     enum waiting_kind kind = waiting_kind_for_room(destination);
     if (kind != GENERAL_WAIT && p->waits[kind].active) {
         ++care_stats.specialist_wait_count[kind - ER_WAIT];
@@ -1090,9 +1159,12 @@ static void call_next(void)
         for (int j = 0; j < queue->count; ++j) {
             const struct waiting_entry *entry = &queue->entries[j];
             struct patient *p = entry->patient;
-            if (entry->hold || p->status != queue_status[kind]) continue;
-            if (specialist_location(room) || specialist_location(p->location)) {
+            if (entry->hold || (p->status != queue_status[kind] &&
+                !(kind == ER_WAIT && priority_bay_redirect(p)))) continue;
+            if (specialist_location(room) || specialist_location(p->location) || p->trolley) {
+                if (kind == GENERAL_WAIT && p->trolley && !free_nurse(0, NULL)) continue;
                 if (!reserve_transfer(p, room)) continue;
+                if (kind != GENERAL_WAIT || p->trolley) dispatch();
             } else {
                 call_patient(p, room);
                 *occupancy(room) = p->id;
@@ -1124,6 +1196,42 @@ static bool er_full(void)
     return true;
 }
 
+static int available_bay(bool critical)
+{
+    for (int i = 0; i < WAITING_BAYS; ++i) {
+        int index = critical ? WAITING_BAYS - 1 - i : i;
+        if (!waiting_bays[index]) return WB_1 + index;
+    }
+    return -1;
+}
+
+static void fill_waiting_bays(void)
+{
+    for (;;) {
+        if (!available_trolley() || !free_nurse(0, NULL)) return;
+        struct patient *next = NULL;
+        bool critical = false;
+        enum waiting_kind kind = ER_WAIT;
+        for (int queue = 0; queue < 2 && !next; ++queue) {
+            kind = queue == 0 ? ER_WAIT : GENERAL_WAIT;
+            if (kind == ER_WAIT && !er_full()) continue;
+            const struct waiting_queue waiting = collect_waiting(kind);
+            for (int i = 0; i < waiting.count; ++i) {
+                struct patient *p = waiting.entries[i].patient;
+                if (p->status == queue_status[kind] && p->needs_stretcher && !p->trolley &&
+                    !active_aid(p->id) && !active_transfer(p->id) && !on_site_support(p)) {
+                    next = p;
+                    critical = kind == ER_WAIT;
+                    break;
+                }
+            }
+        }
+        int bay = available_bay(critical);
+        if (!next || bay < 0 || !reserve_transfer(next, bay)) return;
+        dispatch();
+    }
+}
+
 static void ensure_clinical_support(void)
 {
     for (int i = 0; i < PATIENTS; ++i) {
@@ -1153,8 +1261,11 @@ static void settle(void)
 {
     prioritize_procedures();
     dispatch_doctors();
+    dispatch();
     call_next();
     fill_beds();
+    dispatch();
+    fill_waiting_bays();
     ensure_clinical_support();
     dispatch();
 }
@@ -1214,13 +1325,17 @@ static void require_rescue(struct patient *p, bool automated)
         if (!task->id || task->patient != p->id || task->progress == DONE || task->handoff) continue;
         if (task->kind == TRANSPORT && task->progress != RETURNING) {
             if (task->bed != p->location && *occupancy(task->bed) == p->id) *occupancy(task->bed) = 0;
-            if (task->progress == EN_ROUTE && travel_elapsed(task) >= walk_ms) {
+            if (task->progress == EN_ROUTE && !task->reuse_trolley && travel_elapsed(task) >= walk_ms) {
                 remember_interruption(task, NULL);
                 task->cancel_after_park = true;
                 park_for_interruption(task);
             } else if (task->progress == PARKING_CART) {
                 task->cancel_after_park = true;
             } else {
+                if (task->progress == EN_ROUTE && !task->redirect.active) {
+                    remember_interruption(task, NULL);
+                    nurse_checkpoint[task->nurse] = task->checkpoint;
+                }
                 free_trolley(task);
                 task->trolley = 0;
                 task->progress = DONE;
@@ -1231,7 +1346,7 @@ static void require_rescue(struct patient *p, bool automated)
             task->progress = DONE;
             task->finished = now;
             task->lease = ++next_lease;
-        } else if (task->kind == ROUND || task->kind == NURSING_HELP) {
+        } else if (task->kind == ROUND || task->kind == WAITING_ROUND || task->kind == NURSING_HELP) {
             complete_task(task, task->auto_managed);
             task->lease = ++next_lease;
         }
@@ -1255,10 +1370,13 @@ static void triage(struct patient *p, int level, bool bed, bool er, bool automat
     p->needs_er = level == 1 || (level == 2 && er);
     if (p->status == TRIAGE && !p->needs_er) {
         p->status = WAITING;
-        int origin = p->location >= TR_1 && p->location <= TR_2 ? p->location : TRIAGE_DESK;
         enter_waiting(p, GENERAL_WAIT);
-        move_patient(p, origin, false, WAIT_A, false);
-        p->location = WAIT_A;
+        if (!p->needs_stretcher) {
+            int origin = p->location;
+            assign_seat(p);
+            if (origin != WAIT_A) move_patient(p, origin, false, WAIT_A, false);
+            p->location = WAIT_A;
+        }
     }
     record("%c%02d 檢傷更新為第 %d 級", p->simulated ? 'S' : 'P', p->number, level);
     if (p->needs_er) require_rescue(p, automated);
@@ -1274,6 +1392,7 @@ static void reset_demo(const char *preset)
     archived_count = 0;
     memset(rooms, 0, sizeof(rooms));
     memset(beds, 0, sizeof(beds));
+    memset(waiting_bays, 0, sizeof(waiting_bays));
     memset(trolleys, 0, sizeof(trolleys));
     memset(nurse_parking, 0, sizeof(nurse_parking));
     memset(nurse_place, 0, sizeof(nurse_place));
@@ -1381,7 +1500,7 @@ static bool start_visit(struct patient *p, int doctor)
     }
     start_care_clock(p);
     p->due = sim.clock + 10000 + walk_ms;
-    move_patient(p, p->location, true, p->location, false);
+    if (!p->trolley) move_patient(p, p->location, true, p->location, false);
     record("D%02d 開始診療 %c%02d", doctor, case_prefix(p), p->number);
     return true;
 }
@@ -1410,11 +1529,26 @@ static void release_room(struct patient *p)
     }
 }
 
+static bool queue_trolley_return(struct patient *p)
+{
+    if (!p->trolley) return true;
+    struct task *task = new_task(TRANSPORT, p->location, 0, p->simulated ? SIMULATOR : STAFF);
+    if (!task) return false;
+    task->trolley = p->trolley;
+    task->bed = p->location;
+    task->return_only = true;
+    task->auto_managed = p->auto_managed;
+    trolleys[task->trolley - 1] = task->id;
+    p->trolley = 0;
+    return true;
+}
+
 static bool finish_visit(struct patient *p, int doctor, bool bed)
 {
     const struct task *aid = active_aid(p->id);
     if (p->status != CONSULTING || doctor_jobs[doctor].duty != DOCTOR_IDLE || (aid && aid->demo_assessment != STABLE))
         return false;
+    if (!bed && !queue_trolley_return(p)) return false;
     p->visit_finished = care_elapsed(p);
     record_care_complete(p);
     if (bed) {
@@ -1466,10 +1600,10 @@ static void accept_task(struct task *task, bool automated)
     task->origin_elapsed = 0;
     if (task->origin == STATION && !task->redirect.active) {
         const struct task *last = last_finished(task->nurse);
-        if (last && last->kind != TRANSPORT) {
+        if (last && (last->kind != TRANSPORT || last->parked_delivery)) {
             int64_t elapsed = (last->return_simulated ? sim.clock : now) - last->return_at;
             if (elapsed >= 0 && elapsed < walk_ms) {
-                task->origin = last->location;
+                task->origin = last->parked_delivery ? last->bed : last->location;
                 task->origin_elapsed = elapsed;
             }
         }
@@ -1481,8 +1615,8 @@ static void accept_task(struct task *task, bool automated)
     task->accepted = now;
     task->route_simulated = automated;
     task->route_at = automated ? sim.clock : now;
-    task->fetch_at = task->route_at + walk_ms;
-    task->due = sim.clock + (task->kind == TRANSPORT ? 2 : 1) * walk_ms + 1000;
+    task->fetch_at = task->route_at + (task->reuse_trolley || task->return_only ? 0 : walk_ms);
+    task->due = sim.clock + (task->kind == TRANSPORT ? transfer_approach_ms(task) : walk_ms) + 1000;
     record("N%02d 已接單並出發｜任務 #%d", task->nurse, task->id);
 }
 
@@ -1596,6 +1730,17 @@ static void finish_observation_check(struct task *task, struct patient *p, enum 
     complete_task(task, automated);
 }
 
+static void finish_waiting_round(struct task *task, struct patient *p, bool critical, bool automated)
+{
+    p->waiting_round_due = care_time(p->auto_managed) + care_settings.round_interval * INT64_C(1000);
+    care_record(p, critical ? "assessment_critical" : "assessment_stable", -task->nurse);
+    if (critical) {
+        task->kind = CLINICAL_SUPPORT;
+        task->handoff = true;
+        triage(p, 1, p->needs_bed, true, automated);
+    } else complete_task(task, automated);
+}
+
 static void observation_tick(void)
 {
     for (int i = 0; i < BEDS; ++i) {
@@ -1618,6 +1763,14 @@ static void observation_tick(void)
             round = new_task(ROUND, p->location, p->id, p->simulated ? SIMULATOR : STAFF);
             if (round) round->auto_managed = p->auto_managed;
         }
+    }
+    for (int i = 0; i < WAITING_BAYS; ++i) {
+        struct patient *p = patient_by_id(waiting_bays[i]);
+        if (!p || p->location != WB_1 + i || p->status != WAITING || active_aid(p->id) ||
+            active_transfer(p->id) || active_patient_task(p->id, WAITING_ROUND) ||
+            (p->auto_managed && !sim.running) || care_time(p->auto_managed) < p->waiting_round_due) continue;
+        struct task *task = new_task(WAITING_ROUND, p->location, p->id, p->simulated ? SIMULATOR : STAFF);
+        if (task) task->auto_managed = p->auto_managed;
     }
 }
 
@@ -1692,7 +1845,9 @@ static bool doctor_can_review(int doctor)
         if (motion->active && care_time(motion->simulated) - motion->at < walk_ms) return false;
         return !occupant && !collect_waiting(waiting_kind_for_room(room)).count;
     }
-    return !occupant || occupant->status != CONSULTING;
+    // A trolley call past the dispatch point cannot be cancelled by a bedside review.
+    return !occupant || (occupant->status != CONSULTING && occupant->status != ROOM_RESERVED &&
+                         occupant->status != MOVING_ROOM && !(occupant->status == CALLED && occupant->trolley));
 }
 
 static bool review_assignment_allowed(const struct patient *p, int doctor)
@@ -1717,6 +1872,7 @@ static void assign_review(struct patient *p, int doctor)
         occupant->status = WAITING;
         occupant->destination = -1;
         if (occupant->location == room) occupant->location = WAIT_A;
+        assign_seat(occupant);
         enter_waiting(occupant, GENERAL_WAIT);
         move_patient(occupant, room, true, WAIT_A, false);
         care_record(occupant, "call_deferred", doctor);
@@ -1995,7 +2151,7 @@ static void staff_takes_task(struct task *task)
     }
     if (task->progress == EN_ROUTE && task->route_simulated) {
         task->route_at += now - sim.clock;
-        task->fetch_at = task->route_at + walk_ms;
+        task->fetch_at = task->route_at + (task->reuse_trolley || task->return_only ? 0 : walk_ms);
         task->route_simulated = false;
     }
     if ((task->progress == PICKED_UP || task->progress == ARRIVED) && task->arrival_simulated) {
@@ -2028,20 +2184,35 @@ static struct task *start_triage(struct patient *p, int nurse, bool automated)
     if (!task) return NULL;
     assign(task, nurse);
     task->auto_managed = automated;
-    task->accepted = task->arrived = now;
-    task->progress = ARRIVED;
-    task->arrival_simulated = automated;
-    task->arrival_at = automated ? sim.clock : now;
-    task->due = sim.clock + 1600;
-    nurse_parking[nurse] = 0;
-    nurse_place[nurse] = 0;
-    nurse_checkpoint[nurse] = (struct checkpoint){0};
     p->status = TRIAGING;
     if (!automated) staff_takes_patient(p);
-    p->location = station;
-    move_patient(p, TRIAGE_DESK, false, station, false);
-    record("N%02d 開始檢傷 %c%02d", nurse, case_prefix(p), p->number);
+    accept_task(task, automated);
+    p->destination = station;
+    p->triage_arrived_at = p->triage_started_at = 0;
+    move_patient(p, p->location, false, station, false);
+    record("檢傷叫號 %c%02d｜N%02d 與病患前往 %s", case_prefix(p), p->number, nurse, locations[station]);
     return task;
+}
+
+static void advance_triage(void)
+{
+    for (int i = 0; i < TASKS; ++i) {
+        struct task *task = &tasks[i];
+        if (!task->id || task->kind != TRIAGE_WORK || task->progress != EN_ROUTE) continue;
+        struct patient *p = patient_by_id(task->patient);
+        if (!p || p->status != TRIAGING) continue;
+        if (!p->triage_arrived_at && care_time(p->movement.simulated) - p->movement.at >= walk_ms) {
+            p->location = task->location;
+            p->destination = -1;
+            p->triage_arrived_at = now;
+            ++revision;
+        }
+        if (!p->triage_arrived_at || travel_elapsed(task) < walk_ms) continue;
+        arrive_task(task, task->route_simulated);
+        p->triage_started_at = now;
+        task->due = sim.clock + 1600;
+        record("N%02d 開始檢傷 %c%02d", task->nurse, case_prefix(p), p->number);
+    }
 }
 
 static void finish_triage(struct task *task, struct patient *p, int level, bool bed, bool er, bool automated)
@@ -2052,7 +2223,14 @@ static void finish_triage(struct task *task, struct patient *p, int level, bool 
     if (level == 1) {
         task->handoff = true;
         care_record(p, "rescue_support", -task->nurse);
-    } else complete_task(task, automated);
+    } else {
+        if (p->needs_er && !p->needs_stretcher && p->location >= TR_1 && p->location <= TR_2) {
+            assign_seat(p);
+            move_patient(p, p->location, false, WAIT_A, false);
+            p->location = WAIT_A;
+        }
+        complete_task(task, automated);
+    }
 }
 
 static void pickup_patient(struct task *task, struct patient *p, bool automated)
@@ -2075,7 +2253,7 @@ static void pickup_patient(struct task *task, struct patient *p, bool automated)
     task->arrival_at = automated ? sim.clock : now;
     task->arrival_simulated = automated;
     task->route_elapsed = (task->route_simulated ? sim.clock : now) - task->route_at;
-    if (task->route_elapsed < 2 * walk_ms)
+    if (task->route_elapsed < transfer_approach_ms(task))
         task->pickup_blend_ms = walk_ms / 4 < 750 ? walk_ms / 4 : 750;
     task->due = sim.clock + walk_ms + 1000;
     if (er_bed(task->bed)) {
@@ -2086,7 +2264,7 @@ static void pickup_patient(struct task *task, struct patient *p, bool automated)
     } else if (task->bed == OR_1) {
         p->status = MOVING_OR;
         rescue_step(p, OR_TRANSFER);
-    }
+    } else if (bay_location(task->bed)) p->status = MOVING_BAY;
     else if (task->bed < BED_1) p->status = MOVING_ROOM;
     else p->status = MOVING_BED;
     p->movement = (struct movement){0};
@@ -2103,7 +2281,13 @@ static void deliver_patient(struct task *task, struct patient *p, bool automated
     task->progress = RETURNING;
     task->return_simulated = automated;
     task->return_at = automated ? sim.clock : now;
-    if (er_bed(task->bed)) p->status = ER_ARRIVED;
+    bool parked = bay_location(task->bed) ||
+        (task->bed >= ROOM_1 && task->bed <= ROOM_3 && p->needs_stretcher);
+    if (bay_location(task->bed)) {
+        p->status = p->needs_er ? WAIT_ER : WAITING;
+        p->waiting_support_requested = false;
+        p->waiting_round_due = care_time(p->auto_managed) + care_settings.round_interval * INT64_C(1000);
+    } else if (er_bed(task->bed)) p->status = ER_ARRIVED;
     else if (task->bed == OR_1) p->status = OR_ARRIVED;
     else if (task->bed < BED_1) p->status = CALLED;
     else {
@@ -2111,6 +2295,14 @@ static void deliver_patient(struct task *task, struct patient *p, bool automated
         rescue_step(p, POST_OP);
     }
     p->location = task->bed;
+    if (parked) {
+        p->trolley = task->trolley;
+        trolleys[p->trolley - 1] = -p->id;
+        task->progress = DONE;
+        task->parked_delivery = true;
+        task->finished = now;
+        nurse_place[task->nurse] = 0;
+    } else p->trolley = 0;
     care_record(p, "transport_delivered", -task->nurse);
     if (observing(p)) start_observation(p);
     p->destination = p->status == CALLED ? task->bed : -1;
@@ -2124,8 +2316,9 @@ static void deliver_patient(struct task *task, struct patient *p, bool automated
         if (waiting->patient == p->id && waiting->progress == QUEUED && urgent(waiting->kind))
             waiting->location = p->location;
     }
-    record("N%02d 確認 %c%02d 入住 %s｜歸還 T%02d", task->nurse, case_prefix(p), p->number,
-           locations[p->location], task->trolley);
+    record("N%02d 確認 %c%02d %s %s｜%s T%02d", task->nurse, case_prefix(p), p->number,
+           observing(p) ? "入住" : "抵達", locations[p->location],
+           parked ? "病患保留" : "護理師歸還", task->trolley);
 }
 
 static void finish_returns(void)
@@ -2134,6 +2327,12 @@ static void finish_returns(void)
     for (int i = 0; i < TASKS; ++i) {
         struct task *task = &tasks[i];
         if (!task->id) continue;
+        if (task->return_only && task->progress == EN_ROUTE && travel_elapsed(task) >= walk_ms) {
+            task->progress = RETURNING;
+            task->return_simulated = task->route_simulated;
+            task->return_at = care_time(task->return_simulated);
+            ++revision;
+        }
         if (task->progress == RESUMING) {
             if (task->kind == TRIAGE_WORK) {
                 if (travel_elapsed(task) < walk_ms) continue;
@@ -2199,9 +2398,11 @@ static struct patient *spawn_patient(bool ambulance)
     p->level = severity < (ambulance ? 28u : 1u) ? 1 : 2 + (int)(severity % 4);
     p->needs_er = p->level == 1;
     p->previous_care = TRIAGE;
+    p->needs_stretcher = !ambulance && p->number % 8 == 7 && p->level > 1;
     p->needs_bed = ambulance || sim.bed_pressure_until > sim.clock || random_next() % 4 == 0;
     p->due = sim.clock + walk_ms + (int)(random_next() % 5) * 500;
-    move_patient(p, ambulance ? AMBULANCE_BAY : ENTRY, false, TRIAGE_DESK, false);
+    move_patient(p, ambulance ? AMBULANCE_BAY : ENTRY, false,
+                 ambulance && p->level == 1 ? TRIAGE_DESK : WAIT_A, false);
     if (ambulance) record_event("ambulance", "救護車抵達｜S%02d", p->number);
     record("S%02d 掛號｜%s", p->number, ambulance ? "救護車入口" : "急診入口");
     return p;
@@ -2267,6 +2468,10 @@ static void simulation_tick(void)
                 finish_observation_check(t, p, condition, true);
                 continue;
             }
+            if (p && t->kind == WAITING_ROUND) {
+                finish_waiting_round(t, p, assess_observation(p) == CRITICAL, true);
+                continue;
+            }
             if (p && urgent(t->kind) && p->status != DISCHARGED) {
                 unsigned severity = random_next() % 40;
                 if (p->needs_er || p->force_er_on_help || t->demo_assessment == CRITICAL || severity == 0) {
@@ -2293,8 +2498,12 @@ static void simulation_tick(void)
                 *p = (struct patient){0};
             }
         } else if (p->auto_managed && p->status == TRIAGE) {
-            if (!next_triage || p->level < next_triage->level ||
-                (p->level == next_triage->level && p->id < next_triage->id)) next_triage = p;
+            if (p->ambulance && p->level == 1) {
+                p->location = TRIAGE_DESK;
+                triage(p, 1, p->needs_bed, true, true);
+            } else if (!next_triage || p->id < next_triage->id) {
+                next_triage = p;
+            }
         } else if (p->auto_managed && p->status == CALLED) {
             start_visit(p, p->destination - ROOM_1 + 1);
         } else if (p->auto_managed && p->status == CONSULTING) {
@@ -2394,8 +2603,11 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
     }
     for (int i = 0; i < PATIENTS; ++i) {
         struct patient *p = &patients[i];
-        if (p->simulated) *p = (struct patient){0};
-        else if (p->id) {
+        if (p->simulated) {
+            if (p->trolley && trolleys[p->trolley - 1] == -p->id) trolleys[p->trolley - 1] = 0;
+            *p = (struct patient){0};
+        } else if (p->id) {
+            if (p->auto_managed && p->waiting_round_due) p->waiting_round_due -= sim.clock;
             if (p->auto_managed) p->due -= sim.clock;
             if (p->observation.simulated) {
                 p->observation.since -= sim.clock;
@@ -2414,6 +2626,8 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
         if (!patient_by_id(rooms[i])) rooms[i] = 0;
     for (int i = 0; i < BEDS; ++i)
         if (!patient_by_id(beds[i])) beds[i] = 0;
+    for (int i = 0; i < WAITING_BAYS; ++i)
+        if (!patient_by_id(waiting_bays[i])) waiting_bays[i] = 0;
     for (int i = 0; i < PROCEDURES; ++i) {
         if (!patient_by_id(procedures[i])) {
             procedures[i] = 0;
@@ -2673,6 +2887,7 @@ static void care_json(struct output *out, const struct patient *p)
     const struct task *responsible = handoff_task(p->id);
     if (!responsible) responsible = active_aid(p->id);
     if (!responsible) responsible = active_transfer(p->id);
+    if (!responsible) responsible = active_patient_task(p->id, WAITING_ROUND);
     if (!responsible) responsible = active_patient_task(p->id, CLINICAL_SUPPORT);
     if (!responsible) responsible = active_patient_task(p->id, TRIAGE_WORK);
     if (!responsible) responsible = round;
@@ -2735,6 +2950,20 @@ static void patient_json(struct output *out, const struct patient *p)
            aid ? (aid->progress == ARRIVED ? "emergency_assessing" : "emergency_pending") : "",
            statuses[p->previous_care]);
     json_string(out, p->symptoms);
+    append(out, ",\"seat\":%d,\"needs_stretcher\":%s,\"triage_arrived_at_ms\":%" PRId64
+           ",\"triage_started_at_ms\":%" PRId64 ",\"trolley\":",
+           p->seat, p->needs_stretcher ? "true" : "false", p->triage_arrived_at, p->triage_started_at);
+    if (p->trolley) append(out, "\"T%02d\"", p->trolley);
+    else append(out, "null");
+    const char *posture = p->trolley || in_transport(p) || observing(p) || specialist_location(p->location) ?
+        "lying" : p->location == WAIT_A && (p->status == TRIAGE || p->status == WAITING || p->status == WAIT_ER) ? "sitting" : "standing";
+    append(out, ",\"posture\":\"%s\",\"waiting_for_stretcher\":", posture);
+    if (p->needs_stretcher && !p->trolley && !active_transfer(p->id) &&
+        (p->status == WAITING || p->status == WAIT_ER)) {
+        const char *reason = !available_trolley() ? "trolley" :
+            available_bay(p->needs_er) < 0 && (!p->needs_er || er_full()) ? "bay" : "staff";
+        json_string(out, reason);
+    } else append(out, "null");
     append(out, ",\"movement\":");
     movement_json(out, &p->movement);
     append(out, ",\"previous_movements\":[");
@@ -2816,9 +3045,13 @@ static void task_json(struct output *out, const struct task *t)
         if (t->trolley) append(out, "\"T%02d\"", t->trolley);
         else append(out, "null");
         append(out, ",\"phase\":\"%s\",\"waiting_for_trolley\":%s,"
-               "\"origin_elapsed\":%" PRId64 ",\"fetch_at\":%" PRId64 ",\"pickup_blend_ms\":%d", phase,
-               t->progress == QUEUED && !available_trolley() ? "true" : "false",
-               t->origin_elapsed, t->fetch_at, t->pickup_blend_ms);
+               "\"origin_elapsed\":%" PRId64 ",\"fetch_at\":%" PRId64 ",\"pickup_blend_ms\":%d,"
+               "\"reuse_trolley\":%s,\"return_only\":%s,\"verify_arrival\":%s,\"parked_delivery\":%s", phase,
+               t->progress == QUEUED && !trolley_for_task(t, patient_by_id(t->patient)) ? "true" : "false",
+               t->origin_elapsed, t->fetch_at, t->pickup_blend_ms,
+               t->reuse_trolley ? "true" : "false", t->return_only ? "true" : "false",
+               t->reuse_trolley || bay_location(t->bed) ? "true" : "false",
+               t->parked_delivery ? "true" : "false");
     }
     append(out, "}");
 }
@@ -2856,7 +3089,7 @@ static void update_usage(void)
     }
     for (int i = 0; i < enabled_triage; ++i) {
         usage.triage_total[i] += delta;
-        if (triage_at(TR_1 + i)) usage.triage_busy[i] += delta;
+        if (triage_at(TR_1 + i) || triage_patient(TR_1 + i)) usage.triage_busy[i] += delta;
     }
 }
 
@@ -2908,17 +3141,18 @@ static void operations_json(struct output *out)
     qsort(triage.entries, triage.count, sizeof(triage.entries[0]), compare_general);
     for (int i = 0; i < TRIAGE_STATIONS; ++i) {
         const struct task *task = triage_at(TR_1 + i);
+        const struct patient *p = task ? patient_by_id(task->patient) : triage_patient(TR_1 + i);
         int64_t elapsed = task && task->arrived >= 0 ?
             (task->arrival_simulated ? sim.clock : now) - task->arrival_at : 0;
         append(out, "%s{\"location\":\"%s\",\"nurse\":%d,\"status\":\"%s\","
                "\"waiting_count\":%d,\"elapsed_seconds\":%" PRId64 ",\"utilization\":%.4f,\"next_patient\":",
                i ? "," : "", locations[TR_1 + i], task ? task->nurse : 0,
-               i >= enabled_triage ? "disabled" : task ? progresses[task->progress] : "available",
+               i >= enabled_triage ? "disabled" : task ? progresses[task->progress] : p ? "held_transfer" : "available",
                waiting, elapsed / 1000, usage.triage_total[i] ?
                (double)usage.triage_busy[i] / usage.triage_total[i] : 0.0);
         clinic_case_json(out, i < enabled_triage && i < triage.count ? triage.entries[i].patient : NULL);
         append(out, ",\"patient\":");
-        clinic_case_json(out, task ? patient_by_id(task->patient) : NULL);
+        clinic_case_json(out, p);
         append(out, "}");
     }
     append(out, "],\"observation_queue\":[");
@@ -3059,12 +3293,29 @@ static void snapshot(struct output *out)
                locations[BED_1 + i], beds[i], i >= enabled_beds ? "disabled" :
                !p ? "available" : p->location == BED_1 + i ? "occupied" : "reserved");
     }
+    append(out, "],\"waiting_bays\":[");
+    for (int i = 0; i < WAITING_BAYS; ++i) {
+        const struct patient *p = patient_by_id(waiting_bays[i]);
+        const char *status = !p ? "available" : p->location != WB_1 + i ? "reserved" :
+            p->needs_er ? "emergency" : "occupied";
+        append(out, "%s{\"location\":\"%s\",\"patient_id\":%d,\"status\":\"%s\"}",
+               i ? "," : "", locations[WB_1 + i], waiting_bays[i], status);
+    }
     append(out, "],\"trolleys\":[");
     for (int i = 0; i < TROLLEYS; ++i) {
         const struct task *task = task_by_id(trolleys[i]);
-        append(out, "%s{\"id\":\"T%02d\",\"task_id\":%d,\"status\":\"%s\"}", i ? "," : "",
-               i + 1, trolleys[i], i >= enabled_trolleys ? "disabled" :
-               !task ? "available" : task->progress == ASSIGNED ? "reserved" : "in_use");
+        const struct patient *p = patient_by_id(trolleys[i] < 0 ? -trolleys[i] : task ? task->patient : 0);
+        const char *status = i >= enabled_trolleys ? "disabled" :
+            !task ? (!p ? "available" : bay_location(p->location) ? "occupied_waiting" : "occupied_consultation") :
+            task->progress == RETURNING || task->progress == PARKING_CART ? "returning" :
+            task->progress == PICKED_UP ? "transporting" :
+            task->progress == EN_ROUTE || task->progress == RESUMING ?
+                (task->reuse_trolley && p ? (bay_location(p->location) ? "occupied_waiting" : "occupied_consultation") :
+                 care_time(task->route_simulated) < task->fetch_at ? "fetching" : "to_patient") : "reserved";
+        append(out, "%s{\"id\":\"T%02d\",\"task_id\":%d,\"patient_id\":%d,\"status\":\"%s\",\"location\":",
+               i ? "," : "", i + 1, task ? task->id : 0, p ? p->id : 0, status);
+        json_string(out, locations[p && (!task || task->reuse_trolley) ? p->location : PARKING]);
+        append(out, "}");
     }
     append(out, "],\"resources\":[{\"location\":\"ER\",\"status\":\"%s\"},"
            "{\"location\":\"OR\",\"status\":\"%s\"}",
@@ -3239,7 +3490,7 @@ static const char *load_operations_demo(const char *event)
             sim.interval = 2;
             sim.next_arrival = sim.clock + 2000;
         } else {
-            char *full[] = {"RESOURCES", "9", "3", "2", "2", "10", "5"};
+            char *full[] = {"RESOURCES", "9", "3", "2", "2", "10", "10"};
             const char *error = configure_resources(full);
             if (error) return error;
             int capacity = 0;
@@ -3402,6 +3653,8 @@ static const char *configure_resources(char **args)
         if (procedures[i] || doctor_jobs[ROOMS + i + 1].duty != DOCTOR_IDLE) return "resource_busy";
     for (int i = beds_count; i < BEDS; ++i)
         if (beds[i]) return "resource_busy";
+    for (int i = triage; i < TRIAGE_STATIONS; ++i)
+        if (triage_at(TR_1 + i) || triage_patient(TR_1 + i)) return "resource_busy";
     for (int i = carts; i < TROLLEYS; ++i)
         if (trolleys[i]) return "resource_busy";
     for (int i = 0; i < TASKS; ++i)
@@ -3437,7 +3690,7 @@ static bool valid_owner(const char *value)
     return strlen(value) == 64 && strspn(value, "0123456789abcdef") == 64;
 }
 
-static const char *task_action(char **args, bool er, const char *assessment, struct output *out)
+static const char *task_action(char **args, bool er, const char *assessment, bool stretcher, struct output *out)
 {
     struct task *task = task_by_id(positive(args[2]));
     int nurse = role(args[1], 'N', NURSES);
@@ -3453,7 +3706,7 @@ static const char *task_action(char **args, bool er, const char *assessment, str
         if (task->kind == TRIAGE_WORK || task->progress < ASSIGNED) return "transition";
         if (task->progress == ASSIGNED) accept_task(task, false);
     } else if (!strcmp(action, "pickup") || !strcmp(action, "deliver")) {
-        if (task->kind != TRANSPORT) return "transition";
+        if (task->kind != TRANSPORT || task->return_only) return "transition";
         bool pickup = !strcmp(action, "pickup");
         enum progress required = pickup ? EN_ROUTE : PICKED_UP;
         if (task->progress < required) return "transition";
@@ -3461,6 +3714,9 @@ static const char *task_action(char **args, bool er, const char *assessment, str
             struct patient *p = patient_by_id(task->patient);
             if (!p || !(pickup ? reserved_transport(p) : in_transport(p)) ||
                 (pickup && !ready_for_pickup(task, p))) return "transition";
+            if ((task->reuse_trolley || bay_location(task->bed)) &&
+                (pickup ? travel_elapsed(task) < transfer_approach_ms(task) :
+                 care_time(task->arrival_simulated) - task->arrival_at < walk_ms)) return "transition";
             if (pickup) pickup_patient(task, p, false);
             else deliver_patient(task, p, false);
         }
@@ -3468,7 +3724,7 @@ static const char *task_action(char **args, bool er, const char *assessment, str
         if (task->kind == TRANSPORT || task->kind == TRIAGE_WORK) return "transition";
         if (task->progress < EN_ROUTE) return "transition";
         if (task->progress == EN_ROUTE) {
-            if ((task->kind == ROUND || task->handoff) && travel_elapsed(task) < walk_ms) return "transition";
+            if ((task->kind == ROUND || task->kind == WAITING_ROUND || task->handoff) && travel_elapsed(task) < walk_ms) return "transition";
             arrive_task(task, false);
         }
     } else if (!strcmp(action, "link")) {
@@ -3507,7 +3763,11 @@ static const char *task_action(char **args, bool er, const char *assessment, str
             if (task->kind == TRIAGE_WORK) {
                 if (!p || p->status != TRIAGING || !level) return "transition";
                 staff_takes_task(task);
+                p->needs_stretcher = stretcher;
                 finish_triage(task, p, level, bed, er, false);
+            } else if (p && task->kind == WAITING_ROUND) {
+                staff_takes_task(task);
+                finish_waiting_round(task, p, !strcmp(assessment, "critical") || level == 1, false);
             } else if (p && observing(p) && (task->kind == ROUND || task->kind == NURSING_HELP || urgent(task->kind))) {
                 int result = level == 1 || (level == 2 && er) ? CRITICAL : STABLE;
                 if (strcmp(assessment, "none")) {
@@ -3581,16 +3841,21 @@ static const struct map_room map_rooms[] = {
     [RESUS] = {{88,34},{88,42}}, [SURGERY] = {{88,89},{79,87},{78.5,87}},
     [STATION] = {{46,76},{46,56}}, [ENTRY] = {{6,84},{13,56},{13,72}},
     [TRIAGE_DESK] = {{30,80},{30,56}}, [AMBULANCE_BAY] = {{96,49},{96,49}},
-    [EXIT] = {{6,94},{13,56},{13,72}}, [SUPPORT] = {{83,68},{88,56}},
+    [EXIT] = {{6,94},{13,56},{13,72}}, [SUPPORT] = {{30,90},{30,56},{30,83}},
     [PARKING] = {{46,92},{46,56},{46,84}},
     [ER_1] = {{83.5,30},{88,42},{88,34}}, [ER_2] = {{92.5,30},{88,42},{88,34}},
-    [OR_1] = {{88,89},{79,87},{78.5,87}},
+    [OR_1] = {{88,90},{79,89},{78.5,89}},
     [TR_1] = {{26.2,76},{30,56},{30,66}}, [TR_2] = {{34,76},{30,56},{30,66}}
 };
 
 static struct map_room patient_room(const struct patient *p, int place)
 {
     int index = p->number - 1;
+    if (bay_location(place)) {
+        int bay = place - WB_1;
+        double y = bay < 5 ? 66.5 : 76.5;
+        return (struct map_room){{81.2 + bay % 5 * 3.6,y},{88,56},{88,y}};
+    }
     struct map_room room = map_rooms[place];
     if (place >= BED_1 && place < ENTRY) {
         int bed = place - BED_1;
@@ -3598,8 +3863,13 @@ static struct map_room patient_room(const struct patient *p, int place)
         return (struct map_room){{58 + bed % 5 * 4.1,y},{66,56},{66,y}};
     }
     if (place == WAIT_A) {
-        int seat = (p->id - 1) % 15;
-        room.point = (struct point){4.5 + seat % 5 * 3.9, 26 + seat / 5 * 5.5};
+        int seat = p->seat > 0 ? p->seat - 1 : (p->id - 1) % WAITING_SEATS;
+        if (seat >= WAITING_SEATS) {
+            int overflow = seat - WAITING_SEATS;
+            room.point = (struct point){4.5 + overflow % 5 * 3.9, 60.5 + overflow / 5 % 3 * 4.5 + overflow / 15 * .45};
+            room.door = (struct point){13,56};
+            room.turn = (struct point){13,60};
+        } else room.point = (struct point){4.5 + seat % 5 * 3.9, 23 + seat / 5 * 5.1};
     } else if (place == TRIAGE_DESK) {
         room.point = (struct point){25 + index % 5 * 2.4, 76 + index / 5 % 3 * 6};
     } else if (place == ENTRY) {
@@ -3653,7 +3923,11 @@ static int patient_path(struct point *path, const struct patient *p, const struc
     if (loaded) {
         path[n - 1] = patient_room(p, m->to).point;
         if ((m->to >= ROOM_1 && m->to <= RESUS) || specialist_location(m->to)) path[n - 1].x -= 1.4;
-        path[n - 1].y -= 4;
+        if (!bay_location(m->to)) path[n - 1].y -= 4;
+        if (p->trolley && m->from >= ROOM_1 && m->from <= ROOM_3) {
+            path[0].x -= 1.4;
+            path[0].y -= 4;
+        }
     }
     return n;
 }
@@ -3687,8 +3961,12 @@ static struct point patient_point(const struct patient *p)
         return path_position(path, n, elapsed / (walk_ms - transport->pickup_blend_ms), &next);
     }
     if (!p->movement.active) {
-        int place = p->status == TRIAGE || p->status == TRIAGING ? TRIAGE_DESK : p->location;
-        return patient_room(p, place).point;
+        struct point point = patient_room(p, p->location).point;
+        if (p->trolley && p->location >= ROOM_1 && p->location <= ROOM_3) {
+            point.x -= 1.4;
+            point.y -= 4;
+        }
+        return point;
     }
     int n = 0;
     for (int i = 0; i < p->previous_count; ++i) {
@@ -3889,6 +4167,7 @@ static void keypad_special(char key)
         }
         p->level = 1;
         p->needs_er = p->needs_bed = true;
+        move_patient(p, AMBULANCE_BAY, false, TRIAGE_DESK, false);
         reaper.ambulance_patient = p->id;
         reaper.ambulance_at = sim.clock;
         reaper.ambulance_ms = sim.speed * 1000;
@@ -4068,7 +4347,7 @@ static const char *command(char *line, struct output *out)
                 sim.force_phone_help = false;
             }
             if (sim.configured) enroll_phone_patient(p);
-            move_patient(p, ENTRY, false, TRIAGE_DESK, false);
+            move_patient(p, ENTRY, false, WAIT_A, false);
             record("P%02d 掛號｜%s", p->number, location_names[location]);
         }
         patient_json(out, p);
@@ -4096,10 +4375,12 @@ static const char *command(char *line, struct output *out)
             task->auto_managed = sim.configured;
         settle();
         task_json(out, task);
-    } else if (!strcmp(op, "TASK") && (count == 8 || count == 9 || count == 10)) {
+    } else if (!strcmp(op, "TASK") && (count >= 8 && count <= 11)) {
         if (strcmp(args[7], instance)) return "assignment";
         if (count >= 9 && strcmp(args[8], "0") && strcmp(args[8], "1")) return "invalid";
-        return task_action(args, count >= 9 && !strcmp(args[8], "1"), count == 10 ? args[9] : "none", out);
+        if (count == 11 && strcmp(args[10], "0") && strcmp(args[10], "1")) return "invalid";
+        return task_action(args, count >= 9 && !strcmp(args[8], "1"), count >= 10 ? args[9] : "none",
+                           count == 11 && !strcmp(args[10], "1"), out);
     } else if (!strcmp(op, "REVIEW") && count == 8) {
         return review_action(args, out);
     } else if (!strcmp(op, "CARE_CONFIG") && count == 10) {
@@ -4116,7 +4397,7 @@ static const char *command(char *line, struct output *out)
         if (!p) return "not_found";
         struct task *task = patient_task(p->id, TRIAGE_WORK);
         if (task && task->nurse == nurse) {
-            if (task->progress == ARRIVED) staff_takes_task(task);
+            if (task->progress == ARRIVED || task->progress == EN_ROUTE) staff_takes_task(task);
             task_json(out, task);
         } else {
             if (nurse_task(nurse) || p->status != TRIAGE || active_aid(p->id) || free_triage() < 0) return "transition";
@@ -4245,6 +4526,7 @@ static void *schedule(void *unused)
         now = monotonic_ms();
         advance_sim_clock();
         update_usage();
+        advance_triage();
         controller_tick();
         if (event->type == NETWORK) {
             struct output out = { event->reply, REPLY_SIZE };

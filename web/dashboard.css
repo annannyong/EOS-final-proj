@@ -373,3 +373,59 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
   .controller-content { grid-template-columns: 1fr; }
   .map-footer { flex-wrap: wrap; }
 }
+
+/* Waiting chairs and treatment equipment stay below the actor layer. */
+.waiting-seat {
+  position: absolute; z-index: 1; width: 15px; height: 10px; transform: translate(-50%, -50%);
+  border: 1px solid #6392a9; border-bottom: 3px solid #273d53; border-radius: 4px;
+  background: #42657f;
+}
+.seats { display: none; }
+.zone-overflow {
+  left: 2%; width: 20%; top: 56%; height: 17%; --room-floor: #253e52;
+}
+.zone-overflow h3 { font-size: .66rem; }
+.zone-entry { top: 74%; height: 23%; }
+.zone-entry .entry-label, .zone-entry .exit-label { font-size: .56rem; }
+.zone-support { left: 23%; width: 14%; top: 83%; height: 14%; --door: 50%; }
+.zone-triage { height: 26%; }
+.zone-waiting-bays {
+  left: 79%; width: 19%; top: 56%; height: 26%; --room-floor: #333550; --door: 48%;
+}
+.zone-waiting-bays::after { top: 0; left: 43%; width: 13%; height: 4px; }
+.zone-waiting-bays h3 { font-size: .72rem; }
+.bay-slot {
+  position: absolute; left: calc(11.6% + var(--bay-column) * 18.95%);
+  top: calc(45% + var(--bay-row) * 36%);
+  width: 17%; min-height: 33%; display: grid; align-content: end; justify-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px dashed #a8a9c3; border-radius: 4px; background: #383857;
+  line-height: 1.02; font-size: clamp(.44rem, .6vw, .66rem);
+}
+.bay-slot small { color: #d1ddeb; font-size: .85em; }
+.bay-slot.occupied { background: #224655; border-color: #64a7b7; }
+.bay-slot.reserved { border-color: #e0bd73; }
+.bay-slot.emergency { border-color: #ee8297; background: #5d3449; }
+.zone-or { top: 83%; height: 14%; }
+.zone-or h3 { font-size: .72rem; }
+.zone-or .room-info { position: absolute; left: 6px; bottom: 3px; }
+.fixed-beds div { position: relative; min-height: 39px; padding-top: 16px; }
+.fixed-beds i {
+  position: absolute; width: 62%; height: 13px; left: 19%; top: 4px;
+  border: 1px solid #d8e2ea; border-radius: 3px; background: #a3becc;
+}
+.fixed-beds i::before {
+  content: ""; position: absolute; width: 25%; height: 66%; left: 5%; top: 17%;
+  background: #eef3fa; border-radius: 2px;
+}
+#or-slot { grid-template-columns: 1fr; width: 44%; margin-left: auto; padding: 0; }
+.actor.patient[data-pose="sitting"] i { height: 11px; border-radius: 4px; }
+.actor.patient[data-pose="sitting"] em { transform: translate(3px, 1px) rotate(-24deg); }
+.actor.patient[data-pose="lying"] i { transform: rotate(-90deg); width: 12px; }
+.trolley[data-stage="occupied_waiting"] { scale: .74; z-index: 2; }
+.trolley[data-stage="occupied_waiting"] b { font-size: .48rem; }
+.trolley[data-stage="available"] { scale: .76; }
+#parking-slots span:not(.available) { color: #99abbc; }
+
+.zone-parking h3 { font-size: .67rem; }
+#or-slot { position: absolute; left: 28%; top: 17%; }

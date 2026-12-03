@@ -15,7 +15,10 @@ function levelField(optional = false, existing = 0) {
 }
 
 const bedField = (checked = false) =>
-  `<label class="check"><input type="checkbox" name="needs_bed" ${checked ? "checked" : ""}>評估需床</label>`;
+  `<label class="check"><input type="checkbox" name="needs_bed" ${checked ? "checked" : ""}>看診後可能需要留觀床</label>`;
+
+const stretcherField = checked =>
+  `<label class="check"><input type="checkbox" name="needs_stretcher" ${checked ? "checked" : ""}>需要臥床候診</label>`;
 
 const rescueField = '<label class="check"><input type="checkbox" name="needs_er">第 2 級需急救</label>';
 
@@ -30,14 +33,21 @@ function taskCard(task, state) {
   } else if (["parking_cart", "resuming"].includes(task.status)) {
     next = `<p class="muted">${taskStatus[task.status]}</p>`;
   } else if (task.kind === "triage") {
-    next = form("complete", `${levelField(false, patient?.level)}${bedField(patient?.needs_bed)}${rescueField}<button>完成檢傷</button>`);
+    next = task.status === "arrived" ?
+      form("complete", `${levelField(false, patient?.level)}${bedField(patient?.needs_bed)}${stretcherField(patient?.needs_stretcher)}${rescueField}<button>完成檢傷</button>`) :
+      '<p class="muted">雙方抵達檢傷站後即可開始評估。</p>';
   } else if (task.kind === "transport") {
     next = {
       assigned: () => form("accept", "<button>接單並前往</button>"),
-      en_route: () => form("pickup", "<button>已接到病患</button>"),
-      picked_up: () => form("deliver", "<button>確認送達</button>"),
+      en_route: () => task.return_only ? '<p class="muted">前往回收空推床。</p>' :
+        task.verify_arrival && task.phase !== "awaiting_pickup" ? '<p class="muted">前往病患推床位置。</p>' :
+          form("pickup", "<button>已接到病患</button>"),
+      picked_up: () => task.verify_arrival && task.phase !== "awaiting_delivery" ? '<p class="muted">轉送中。</p>' :
+        form("deliver", "<button>確認送達</button>"),
       returning: () => '<p class="muted">病患已交接。空床歸還後，您可承接下一項任務。</p>',
     }[task.status]();
+  } else if (task.kind === "waiting_round" && task.status === "arrived") {
+    next = form("complete", '<label>巡視評估<select name="assessment"><option value="stable">穩定</option><option value="critical">需要急救</option></select></label><button>完成候診巡視</button>');
   } else if (task.kind === "support" && task.status === "arrived") {
     next = task.waiting_support ? form("complete", "<button>完成現場支援</button>") :
       '<p class="muted">已就緒，由醫師開始及完成處置。</p>';
@@ -60,7 +70,7 @@ function taskCard(task, state) {
   }
   return `<section class="panel stack ${urgentKind(task.kind) ? "aid" : ""}">
     <div class="case-heading"><h2>${heading}</h2>${pill(task.handoff && task.status === "arrived" ? "等待急救交接" :
-      task.kind === "triage" ? "檢傷中" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
+      task.kind === "triage" ? task.status === "arrived" ? "檢傷中" : "已叫號・前往檢傷" : transportPhase[task.phase] || taskStatus[task.status], "warn")}</div>
     ${task.kind === "transport" ? `<dl class="case-details"><div><dt>接人地點</dt><dd>${locationName(task.location)}</dd></div>
       <div><dt>轉送目的地</dt><dd>${task.destination}</dd></div><div><dt>移動式推床</dt><dd>${task.trolley}</dd></div></dl>` : ""}
     ${task.auto_managed ? pill("自動執行") : task.manual ? pill("人工接管") : ""}
@@ -260,7 +270,7 @@ content.addEventListener("submit", (event) => {
   if (action === "task") run(`/api/staff/task/${id}`, {
     role, instance, lease: Number(lease), action: step, patient: Number(data.patient || 0),
     level: Number(data.level || 0), needs_bed: data.needs_bed === "on", needs_er: data.needs_er === "on",
-    assessment: data.assessment || "none"
+    assessment: data.assessment || "none", needs_stretcher: data.needs_stretcher === "on"
   });
   if (action === "triage") run(`/api/staff/triage/${id}/start`, { role, instance });
   if (action === "visit") run(`/api/staff/visit/${id}`, {

@@ -1,9 +1,9 @@
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-export const locationName = (code) => ({
+export const locationName = (code) => /^W\d{2}$/.test(code) ? `臥床候診 ${code}` : ({
   A: "候診區 A", R1: "診療室 1", R2: "診療室 2", R3: "診療室 3",
   ER: "急救室", OR: "手術室", ER01: "急救床 ER01", ER02: "急救床 ER02", OR01: "手術室 OR01",
-  TR01: "檢傷站 TR01", TR02: "檢傷站 TR02", NS: "護理站", TRIAGE: "檢傷區", PARK: "推床停放區"
+  TR01: "檢傷站 TR01", TR02: "檢傷站 TR02", NS: "護理站", TRIAGE: "檢傷區", PARK: "推床停放區", SUP: "醫師待命區", ENTRY: "急診掛號入口"
 })[code] || code || "—";
 export const patientStatus = {
   triage: "等待檢傷", waiting: "候診中", called: "已叫號", consulting: "看診中",
@@ -13,13 +13,14 @@ export const patientStatus = {
   resuscitating: "急救中", wait_or: "等候手術", or_reserved: "手術室已預留", moving_or: "轉送手術室",
   or_arrived: "已交接・等待手術", surgery: "手術中", wait_recovery: "等待術後留觀", recovery: "術後留觀中",
   room_reserved: "診間已預留", moving_room: "轉送診間",
+  bay_reserved: "臥床候診位已預留", moving_bay: "轉送臥床候診區",
   emergency_pending: "緊急求助等待中", emergency_assessing: "緊急評估中"
 };
 export const taskStatus = {
-  queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", picked_up: "移動中", returning: "歸還推床", parking_cart: "安全停放空推床", suspended: "已暫停", resuming: "恢復中", done: "已完成"
+  held_transfer: "等候安全轉送", queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", picked_up: "移動中", returning: "歸還推床", parking_cart: "安全停放空推床", suspended: "已暫停", resuming: "恢復中", done: "已完成"
 };
 export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位", triage: "檢傷", transport: "推床",
-  support: "醫療支援", round: "留觀巡房", nursing_help: "一般護理求助" };
+  support: "醫療支援", round: "留觀巡房", waiting_round: "臥床候診巡視", nursing_help: "一般護理求助" };
 export const conditionStatus = { stable: "穩定", mild: "輕微異常", review: "需要醫師複診", critical: "危急" };
 export const doctorDuty = {
   idle: "待命", follow_up_pending: "待接複診", moving_to_bed: "前往病床", follow_up_arrived: "已抵達病床",
@@ -134,3 +135,5 @@ export function stream(view, onUpdate, getRole = () => "", onTransport = () => {
   return { start, refresh };
 }
 export const surgeryUrgency = { 1: "立即", 2: "緊急", 3: "可等候" };
+
+export const stretcherWait = { trolley: "等待空推床", bay: "等待臥床候診位", staff: "等待轉送護理師" };
