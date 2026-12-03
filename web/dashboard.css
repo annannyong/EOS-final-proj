@@ -173,6 +173,8 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .task-group h3 span { font-size: .7rem; color: var(--muted); }
 .task-group article { background: var(--interior); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; margin-top: 5px; }
 .task-group article.urgent { border-left: 2px solid #ef8296; }
+.task-group article[data-priority="0"] { background: #422a38; }
+.task-group article[data-priority="1"] { background: #342c38; }
 .task-title { display: flex; align-items: start; justify-content: space-between; gap: 4px; }
 .task-title h4 { font-size: .84rem; margin: 0; }
 .task-title small, .task-group p { font-size: .71rem; color: var(--muted); }
@@ -432,3 +434,10 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 
 /* These sprites set a display mode for their content, so explicitly honor hidden. */
 .actor[hidden], .trolley[hidden] { display: none; }
+.corridor-bay {
+  position: absolute; z-index: 2; transform: translate(-50%, -50%); width: 4%; height: 4.1%;
+  border: 1px dashed #97abb9; border-radius: 5px; color: #d5e2e9;
+  display: grid; place-items: center; font-size: .55rem;
+}
+.trolley[data-stage="parked_corridor"] b { color: var(--amber); }
+.trolley.critical .trolley-body { outline: 2px solid #ef8296; }

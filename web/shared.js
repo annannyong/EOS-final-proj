@@ -1,6 +1,6 @@
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-export const locationName = (code) => /^W\d{2}$/.test(code) ? `臥床候診 ${code}` : ({
+export const locationName = (code) => /^W\d{2}$/.test(code) ? `臥床候診 ${code}` : /^CP\d{2}$/.test(code) ? `走廊暫放 ${code}` : ({
   A: "候診區 A", R1: "診療室 1", R2: "診療室 2", R3: "診療室 3",
   ER: "急救室", OR: "手術室", ER01: "急救床 ER01", ER02: "急救床 ER02", OR01: "手術室 OR01",
   TR01: "檢傷站 TR01", TR02: "檢傷站 TR02", NS: "護理站", TRIAGE: "檢傷區", PARK: "推床停放區", SUP: "醫師待命區", ENTRY: "急診掛號入口"
@@ -18,6 +18,18 @@ export const patientStatus = {
 };
 export const taskStatus = {
   held_transfer: "等候安全轉送", queued: "等待派工", assigned: "待接單", en_route: "前往中", arrived: "處理中", picked_up: "移動中", returning: "歸還推床", parking_cart: "安全停放空推床", suspended: "已暫停", resuming: "恢復中", done: "已完成"
+};
+export const taskWait = {
+  safe_transfer: "原護理師隨車照護，等待安全交接",
+  triage_arrival: "等待病患抵達檢傷站",
+  assessment: "等待緊急評估完成",
+  safety_parking: "護理師正在安全暫放空推床",
+  rescue: "原任務暫停，等待緊急任務完成",
+  transfer: "等待轉送或資源交接",
+  triage_station: "等待可用檢傷站",
+  trolley: "等待可用推床",
+  er_full_staff: "急救床已滿，等待護理人力到場支援",
+  staff: "等待護理人力",
 };
 export const kindName = { aid: "緊急評估", site: "現場求助", escort: "一般帶位", triage: "檢傷", transport: "推床",
   support: "醫療支援", round: "留觀巡房", waiting_round: "臥床候診巡視", nursing_help: "一般護理求助" };

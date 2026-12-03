@@ -1,6 +1,7 @@
 """Verify ER and OR transfers and clinical handover in a live Chromium session."""
 
 import os
+import re
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -54,15 +55,15 @@ def main():
                 staff.locator("#role").select_option(task["nurse"])
                 staff.get_by_role("button", name="接單並前往").click()
                 cart = dashboard.locator(f'[data-trolley="{task["trolley"]}"]')
-                expect(cart).to_have_attribute("data-stage", "to_patient", timeout=9000)
-                expect(cart).to_have_attribute("data-stage", "awaiting_pickup", timeout=9000)
+                expect(cart).to_have_attribute("data-stage", "to_patient", timeout=15000)
+                expect(cart).to_have_attribute("data-stage", "awaiting_pickup", timeout=15000)
                 staff.get_by_role("button", name="已接到病患").click()
                 expect(phone.get_by_text(moving, exact=True).first).to_be_visible()
-                expect(cart).to_have_class("trolley loaded")
+                expect(cart).to_have_class(re.compile(r"\bloaded\b"))
                 expect(cart).to_have_attribute("data-stage", "to_bed")
                 start = coordinates(cart)
                 dashboard.reload(wait_until="domcontentloaded")
-                expect(cart).to_have_class("trolley loaded")
+                expect(cart).to_have_class(re.compile(r"\bloaded\b"))
                 expect(cart).to_have_attribute("data-stage", "awaiting_delivery", timeout=9000)
                 assert coordinates(cart) != start
                 expect(cart).to_contain_text("P07")

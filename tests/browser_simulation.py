@@ -46,15 +46,18 @@ def register(browser):
 
 def check_manual_routes(browser, page, nurse):
     demo_control(nurse, "載入 P08 看診與求助")
-    nurse.locator("#role").select_option("N06")
     patient = claim_patient(browser, "P08")
     patient.get_by_role("button", name="緊急求助").click()
-    actor = page.locator('[data-nurse="N06"]')
+    response = nurse.context.request.get(BASE + "/api/state/dashboard").json()
+    responder = next(t["nurse"] for t in response["tasks"] if t["kind"] == "aid" and t["patient"] == "P08")
+    nurse.locator("#role").select_option(responder)
+    selector = f'[data-nurse="{responder}"]'
+    actor = page.locator(selector)
     expect(actor).to_have_attribute("data-stage", "assigned")
     reduced = browser.new_page(reduced_motion="reduce")
     reduced.goto(BASE + "/dashboard")
     reduced.locator("#motion-mode").select_option("system")
-    reduced_nurse = reduced.locator('[data-nurse="N06"]')
+    reduced_nurse = reduced.locator(selector)
     expect(reduced_nurse).to_have_attribute("data-stage", "assigned")
     nurse.get_by_role("button", name="接單並出發").click()
     expect(actor).to_have_class(WALKING)
@@ -78,7 +81,7 @@ def check_manual_routes(browser, page, nurse):
     expect(page.locator("#transport")).to_have_text("WebSocket 重連中")
     expect(page.locator("#transport")).to_have_text("WebSocket 已連線", timeout=4000)
     expect(actor).to_have_class(WALKING)
-    follow(page, '[data-nurse="N06"]')
+    follow(page, selector)
     expect(actor).to_have_attribute("data-stage", "at_door", timeout=7500)
     assert monotonic() - started < 7.4
     path = page.evaluate("window.routeSamples")
@@ -89,7 +92,7 @@ def check_manual_routes(browser, page, nurse):
     nurse.get_by_role("button", name="已抵達").click()
     expect(actor).to_have_attribute("data-stage", "arrived")
     expect(patient.get_by_text("醫護已抵達，正在評估")).to_be_visible()
-    page.wait_for_function('parseFloat(document.querySelector("[data-nurse=N06]").style.top) < 42')
+    page.wait_for_function("selector => parseFloat(document.querySelector(selector).style.top) < 42", arg=selector)
     nurse.get_by_role("button", name="完成評估").click()
 
     demo_control(nurse, "載入 P07 一般看診")

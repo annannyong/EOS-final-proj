@@ -1,4 +1,4 @@
-import { stretcherWait, $, careEvent, conditionStatus, doctorDuty, escapeHtml, locationName, notice, patientStatus, pill, request,
+import { stretcherWait, taskWait, $, careEvent, conditionStatus, doctorDuty, escapeHtml, locationName, notice, patientStatus, pill, request,
   stream, taskStatus } from "./shared.js";
 
 const content = $("#content");
@@ -27,6 +27,7 @@ function rescueMarkup(task) {
   const steps = [["已通報", [0, 1]], ["已有人接單", [2]], ["醫護已抵達", [3]], ["已完成", [4]]];
   return `<details class="panel aid" id="help-progress"><summary>查看求助進度</summary>
     <p><strong>${titles[task.status]}</strong>｜${locationName(task.location)}</p>
+    ${task.wait_reason && taskWait[task.wait_reason] ? `<p>${taskWait[task.wait_reason]}</p>` : ""}
     <ol class="task-steps">${steps.map(([label, indexes]) =>
       `<li class="${indexes.includes(step) ? "current" : ""}">${label}</li>`).join("")}</ol></details>`;
 }

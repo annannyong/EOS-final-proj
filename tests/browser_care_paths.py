@@ -60,7 +60,7 @@ def main():
         nurse_task = next(t for t in state()["tasks"] if t["kind"] == "transport" and t["patient_id"] == case["id"])
         assert nurse_task["status"] == "assigned" and not nurse_task["auto_managed"]
         action(nurse_task, "accept")
-        wait_for_task(client, nurse_task, "pickup_ready")
+        wait_for_task(client, nurse_task, "pickup_ready", timeout=25)
         action(nurse_task, "pickup")
         wait_for_task(client, nurse_task, "delivery_ready")
         action(nurse_task, "deliver")

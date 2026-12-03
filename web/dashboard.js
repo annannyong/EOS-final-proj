@@ -1,6 +1,6 @@
 import {
   $, $$, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
-  surgeryUrgency, taskStatus,
+  surgeryUrgency, taskStatus, taskWait,
   transportPhase, urgentKind, stretcherWait,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
@@ -100,10 +100,16 @@ function taskCard(task) {
   const source = sourceNames[task.source];
   const label = task.manual ? `${source}・人工接管` :
     task.auto_managed ? `${source}・自動執行` : source;
-  return `<article data-task="${task.id}" class="${urgentKind(task.kind) ? "urgent" : ""}">
-      <div class="task-title"><h4>${task.patient ? `${escapeHtml(task.patient)}｜` : ""}${kindName[task.kind]}</h4><small>${label}</small></div>
-      <p>${locationName(task.location)}${task.destination ? ` → ${task.destination}` : ""}｜${task.nurse || "等待護理人力"}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
-      <div class="task-stage">${pill(displayStage(task), urgentKind(task.kind) ? "alert" : "warn")}</div>
+  const emergency = task.priority <= 1;
+  const owner = task.nurse || task.carrier || taskWait[task.wait_reason] || "等待派工";
+  const park = task.park_destination ? `・${locationName(task.park_destination)}` : "";
+  return `<article data-task="${task.id}" data-priority="${task.priority}" class="${emergency ? "urgent" : ""}">
+      <div class="task-title"><h4>${emergency ? `P${task.priority}・` : ""}${task.patient ? `${escapeHtml(task.patient)}｜` : ""}${kindName[task.kind]}</h4><small>${label}</small></div>
+      <p>${locationName(task.location)}${task.destination ? ` → ${task.destination}` : ""}｜${owner}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
+      ${task.carrier && task.wait_reason ? `<p>${taskWait[task.wait_reason]}</p>` : ""}
+      ${task.preempted_task ? `<p>中斷原任務 #${task.preempted_task} → 緊急任務 #${task.id}</p>` : ""}
+      ${task.trolley && park ? `<p>${task.trolley}${park}</p>` : ""}
+      <div class="task-stage">${pill(displayStage(task), emergency ? "alert" : "warn")}</div>
     </article>`;
 }
 

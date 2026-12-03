@@ -35,7 +35,7 @@ const chairs = 20;
 const isBay = code => /^W\d{2}$/.test(code);
 const bedside = code => {
   const [x, y] = geometry[code].point;
-  return [x, isBay(code) ? y : y - 4];
+  return [x, isBay(code) || code.startsWith("CP") ? y : y - 4];
 };
 
 function seatPoint(seat) {
@@ -157,6 +157,14 @@ export function createFloor() {
   let received;
   let online = false;
   let frame;
+  for (const name of ["CP01", "CP02", "CP03"]) {
+    const marker = document.createElement("span");
+    marker.className = "corridor-bay";
+    marker.dataset.corridorBay = name;
+    marker.textContent = name;
+    marker.title = `走廊空推床暫放點 ${name}`;
+    floor.insertBefore(marker, people);
+  }
   // The C Core uses this same normalized aspect ratio to locate patients during a demo hit.
   const ratio = 1.6;
   let featuredNurse = "N03";
@@ -264,7 +272,9 @@ export function createFloor() {
       cart.dataset.rider = patient;
       riding.add(patient);
     } else delete cart.dataset.rider;
-    const label = [cart.dataset.trolley, patient].filter(Boolean).join(" · ");
+    const rider = patient && actors.get(patient)?.data;
+    cart.classList.toggle("critical", Boolean(rider?.emergency_state || rider?.needs_er));
+    const label = [cart.dataset.trolley, patient || (stage === "parked_corridor" ? "暫放" : "")].filter(Boolean).join(" · ");
     if (cart.firstChild.textContent !== label) cart.firstChild.textContent = label;
   }
 
@@ -313,6 +323,7 @@ export function createFloor() {
   }
 
   function nurseApproach(actor, task, to, door, cartSlot) {
+    if (task.approach?.length) return task.approach.slice();
     const origin = { ...actor, cartSlot: task.origin_trolley };
     if (task.redirect) return redirectPath(origin, task.redirect, to, door, cartSlot);
     if (task.from_return) return fromReturn(origin, task.origin, task.origin_elapsed, to, door, cartSlot);
@@ -324,22 +335,24 @@ export function createFloor() {
     const cartSlot = Number(task.trolley.slice(1));
     const trolley = { ...actor, cartSlot };
     const patient = actors.get(task.patient) ?? { id: task.patient || "P01", type: "patient" };
-    const park = inside("PARK", trolley);
-    const approach = outward("PARK", trolley, false);
+    const rack = task.cart_origin || "PARK";
+    const park = inside(rack, trolley);
+    const approach = outward(rack, trolley, false);
     const pickup = task.reuse_trolley || task.return_only ? bedside(task.location) : inside(task.location, patient);
     const patientPath = [...approach, ...outward(task.location, patient, false).reverse()];
     const start = outward(task.location, patient, false);
     start[0] = pickup;
     const loadedPath = [...start, ...outward(task.destination, patient, false).reverse().slice(0, -1), bedside(task.destination)];
-    const fetchPath = nurseApproach(actor, task, "PARK", false, cartSlot);
+    const fetchPath = nurseApproach(actor, task, rack, false, cartSlot);
     const meet = nurseApproach(actor, task, task.location, false, cartSlot);
     meet[meet.length - 1] = pickup;
-    const returnPath = [bedside(task.destination), ...outward(task.destination, patient, false).slice(1), ...approach.reverse()];
+    const returnPath = [bedside(task.destination), ...outward(task.destination, patient, false).slice(1),
+      ...outward("PARK", trolley, false).reverse()];
     return { park, fetchPath, patientPath, loadedPath, returnPath, pickup, meet };
   }
 
-  function timedPath(points, elapsed, paused = false) {
-    const progress = reduceMotion() ? 1 : elapsed / state.walk_ms;
+  function timedPath(points, elapsed, paused = false, duration = state.walk_ms) {
+    const progress = reduceMotion() ? 1 : elapsed / duration;
     return { ...sample(points, ratio, progress), moving: progress >= 0 && progress < 1 && !paused,
       finished: progress >= 1 };
   }
@@ -358,30 +371,28 @@ export function createFloor() {
     const parkedStage = isBay(task.location) ? "occupied_waiting" : "occupied_consultation";
     function paintWaitingCart() {
       if (task.reuse_trolley) cartPose(cart, { point: pickup }, parkedStage, task.patient);
-      else cartPose(cart, { point: parked ? pickup : park }, "reserved");
+      else cartPose(cart, { point: parked ? pickup : park }, task.cart_origin ? "parked_corridor" : "reserved");
     }
     if (task.status === "parking_cart") {
-      const offset = (task.checkpoint.elapsed_ms - state.walk_ms) / state.walk_ms;
-      const position = sample(patientPath, ratio, offset);
-      const back = [position.point, ...patientPath.slice(0, position.index + 1).reverse()];
-      pose = timedPath(back, stateClock(task.safe_at, task.parking_simulated), paused(task.parking_simulated));
+      pose = timedPath(task.parking_path, stateClock(task.safe_at, task.parking_simulated),
+        paused(task.parking_simulated), task.parking_ms);
       cartPose(cart, pose, "parking_cart");
     } else if (task.status === "assigned") {
       pose = idlePose;
       pushing = false;
       paintWaitingCart();
     } else if (parked && ["en_route", "resuming"].includes(task.status)) {
-      pose = timedPath(meet, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated));
+      pose = timedPath(meet, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated), task.approach_ms);
       phase = pose.finished ? "awaiting_pickup" : "to_patient";
       pushing = false;
       paintWaitingCart();
     } else if (["en_route", "resuming"].includes(task.status) && stageClock < 0 && !reduceMotion()) {
-      pose = timedPath(fetchPath, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated));
+      pose = timedPath(fetchPath, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated), task.approach_ms);
       phase = "fetch_cart";
       pushing = false;
-      cartPose(cart, { point: park }, "reserved");
+      cartPose(cart, { point: park }, task.cart_origin ? "parked_corridor" : "reserved");
     } else if (["en_route", "resuming"].includes(task.status)) {
-      pose = timedPath(patientPath, stageClock, paused(task.route_simulated));
+      pose = timedPath(patientPath, stageClock, paused(task.route_simulated), task.empty_leg_ms);
       phase = pose.finished ? "awaiting_pickup" : "to_patient";
       cartPose(cart, pose, phase);
     } else if (task.status === "picked_up") {
@@ -394,7 +405,7 @@ export function createFloor() {
     }
     const marker = {
       assigned: "待接單", fetch_cart: "取床", to_patient: "接人", awaiting_pickup: "等接人",
-      to_bed: "推床", awaiting_delivery: "等送達", returning: "歸還", parking_cart: "安全歸還",
+      to_bed: "推床", awaiting_delivery: "等送達", returning: "歸還", parking_cart: "安全暫放",
     }[phase];
     paint(actor, pose, phase, marker);
     actor.element.classList.toggle("pushing", pushing);
@@ -409,8 +420,8 @@ export function createFloor() {
       const task = actor.task;
       actor.element.hidden = nurse.status === "disabled";
       if (actor.element.hidden) continue;
-      const idle = nurse.checkpoint ?
-        { point: sample(checkpointPath(actor, nurse.checkpoint), ratio, nurse.checkpoint.elapsed_ms / state.walk_ms).point } :
+      const idle = nurse.checkpoint_position ? { point: nurse.checkpoint_position } :
+        nurse.checkpoint ? { point: sample(checkpointPath(actor, nurse.checkpoint), ratio, nurse.checkpoint.elapsed_ms / state.walk_ms).point } :
         nurse.return_movement ? timed({ ...actor, cartSlot: nurse.return_trolley }, nurse.return_movement, time) :
           { point: inside(nurse.location || "NS", actor), finished: true };
       if (task?.kind === "transport" && task.trolley) {
@@ -425,13 +436,13 @@ export function createFloor() {
       } else if (task?.kind === "triage") {
         const walking = ["en_route", "resuming"].includes(task.status);
         const pose = walking ? timedPath(approach, clock(time, task.route_simulated) - task.route_at,
-          task.route_simulated && !state.simulation.running) : { point: inside(task.location, actor) };
+          task.route_simulated && !state.simulation.running, task.approach_ms) : { point: inside(task.location, actor) };
         paint(actor, pose, walking ? "to_triage" : "triaging", walking ? "前往檢傷站" : "檢傷中");
       } else if (task?.status === "assigned") {
         paint(actor, idle, "assigned", "待接單");
       } else if (task && ["en_route", "resuming"].includes(task.status)) {
         const pose = timedPath(approach, clock(time, task.route_simulated) - task.route_at,
-          task.route_simulated && !state.simulation.running);
+          task.route_simulated && !state.simulation.running, task.approach_ms);
         paint(actor, pose, pose.finished ? "at_door" : "en_route", pose.finished ? "等待確認抵達" : "前往");
       } else if (["round", "waiting_round", "support"].includes(task?.kind) && task.status === "arrived") {
         paint(actor, { point: inside(task.location, actor) }, "rounding", task.kind === "waiting_round" ? "候診巡視" : task.kind === "support" ? "處置支援" : "巡房");
@@ -440,7 +451,7 @@ export function createFloor() {
         const hasArrival = task.arrival_simulated || task.arrival_at !== 0;
         const progress = reduceMotion() || !hasArrival ? 1 : elapsed / 1000;
         const insidePath = route(actor, task.location, true, task.location, false);
-        const points = [...remainingPath(approach, ratio, task.route_elapsed / state.walk_ms), ...insidePath];
+        const points = [...remainingPath(approach, ratio, task.route_elapsed / task.approach_ms), ...insidePath];
         paint(actor, { ...sample(points, ratio, progress), moving: progress < 1 && (!task.arrival_simulated || state.simulation.running) }, "arrived", "處理中");
       } else {
         const returning = idle.finished === false;
@@ -508,7 +519,10 @@ export function createFloor() {
     for (const resource of state.trolleys) {
       if (resource.status === "disabled") continue;
       const cart = cartFor(resource.id);
-      if (resource.status === "available") {
+      if (resource.status === "parked_corridor") {
+        cartPose(cart, { point: geometry[resource.location].point }, "parked_corridor");
+        cart.title = `${resource.id}・走廊暫放 ${resource.location}・原任務 #${resource.parking_task_id}`;
+      } else if (resource.status === "available") {
         cartPose(cart, { point: inside("PARK", { cartSlot: Number(resource.id.slice(1)) }) }, "available");
       } else if (["occupied_waiting", "occupied_consultation"].includes(resource.status)) {
         const patient = state.patients.find(p => p.id === resource.patient_id);
@@ -563,6 +577,13 @@ export function createFloor() {
     if (state?.scene !== snapshot.scene) featuredNurse = "N03";
     featuredNurse = snapshot.tasks.find(task => task.nurse && ["aid", "site"].includes(task.kind))?.nurse ?? featuredNurse;
     state = snapshot;
+    for (const bay of snapshot.corridor_bays) {
+      const [x, y] = bay.point;
+      geometry[bay.location] = { point: bay.point, door: [x, hallY] };
+      const marker = $(`[data-corridor-bay="${bay.location}"]`);
+      marker.style.left = `${x}%`;
+      marker.style.top = `${y}%`;
+    }
     received = performance.now();
     online = true;
     const assigned = new Map(state.tasks.filter(task => task.nurse).map(task => [task.nurse, task]));

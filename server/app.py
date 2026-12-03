@@ -262,7 +262,7 @@ def project(state, view, session, role=None):
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
                   "simulation", "attendance", "statistics", "capacity", "emergencies",
-                  "triage_stations", "waiting_bays", "observation_queue", "performance", "care_settings", "care_statistics")
+                  "triage_stations", "waiting_bays", "corridor_bays", "observation_queue", "performance", "care_settings", "care_statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
