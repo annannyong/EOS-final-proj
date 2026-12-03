@@ -128,19 +128,55 @@ export function createFloor() {
   const carts = new Map();
   const riding = new Set();
   const floor = $("#floor");
-  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const systemMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const motionSelect = $("#motion-mode");
+  let motionChoice;
+  try { motionChoice = localStorage.getItem("er-dashboard-motion"); } catch { /* Storage may be unavailable. */ }
+  if (!["full", "system", "reduced"].includes(motionChoice)) motionChoice = null;
+  const motionMode = () => motionChoice ?? (state?.demo ? "full" : "system");
+  const reduceMotion = () => motionMode() === "reduced" || (motionMode() === "system" && systemMotion.matches);
   const people = $("#people");
+  const ambulance = $("#ambulance-bay");
   let state;
   let received;
   let online = false;
   let frame;
-  let ratio = 1;
+  // The C Core uses this same normalized aspect ratio to locate patients during a demo hit.
+  const ratio = 1.6;
   let featuredNurse = "N03";
-  new ResizeObserver(() => {
-    ratio = floor.clientWidth / (floor.clientHeight || 1);
+  const reaper = document.createElement("div");
+  reaper.className = "grim-reaper";
+  reaper.hidden = true;
+  reaper.innerHTML = `
+    <svg viewBox="0 0 82 72" aria-hidden="true">
+      <g class="reaper-float">
+        <path class="reaper-cape" d="M24 27 Q17 39 11 62 Q31 57 47 65 Q60 60 60 52 L50 26Z" fill="#191223" stroke="#9971ce" stroke-width="2"/>
+        <path d="M16 35Q15 7 35 8Q55 9 56 36L47 46L25 45Z" fill="#171020" stroke="#ad7df0" stroke-width="2"/>
+        <path d="M24 31Q24 19 36 19Q48 19 48 31Q48 38 43 40L43 44L31 44L31 40Q24 38 24 31" fill="#f7efff"/>
+        <path d="M27 29Q31 25 34 30Q34 35 30 35Q26 35 27 29M39 30Q43 25 46 29Q47 35 43 35Q39 35 39 30M35 37L38 37L37 34Z" fill="#2d1843"/>
+        <path d="M33 42V39M38 42V39" stroke="#8865a4" stroke-width="1.3"/>
+        <g class="reaper-blade">
+          <path d="M49 56L69 13" stroke="#a983df" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M68 17Q64 7 53 6Q69 0 80 14L78 25Q74 16 68 17Z" fill="#e4d3ff" stroke="#9e64ef" stroke-width="1.6"/>
+          <circle cx="54" cy="44" r="3.4" fill="#f7efff"/>
+        </g>
+        <path class="reaper-slash" d="M38 61Q70 60 78 27" fill="none" stroke="#d6a1ff" stroke-width="5" stroke-linecap="round"/>
+      </g>
+    </svg>`;
+  people.append(reaper);
+
+  function updateMotionMode() {
+    motionSelect.value = motionMode();
+    floor.dataset.motion = reduceMotion() ? "reduced" : "full";
     draw();
-  }).observe(floor);
-  reduceMotion.addEventListener("change", draw);
+  }
+
+  motionSelect.addEventListener("change", () => {
+    motionChoice = motionSelect.value;
+    try { localStorage.setItem("er-dashboard-motion", motionChoice); } catch { /* Apply without persistence. */ }
+    updateMotionMode();
+  });
+  systemMotion.addEventListener("change", updateMotionMode);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) draw();
   });
@@ -174,7 +210,7 @@ export function createFloor() {
     }
     const points = [...approach, ...waypoints(motion)];
     const elapsed = clock(time, motion.simulated) - motion.at;
-    const progress = reduceMotion.matches ? 1 : elapsed / duration;
+    const progress = reduceMotion() ? 1 : elapsed / duration;
     return { ...sample(points, ratio, progress),
       moving: progress >= 0 && progress < 1 && points.length > 1 && (!motion.simulated || state.simulation.running),
       finished: progress >= 1 };
@@ -198,6 +234,8 @@ export function createFloor() {
     cart.dataset.stage = stage;
     cart.dataset.direction = pose.direction || "east";
     cart.classList.toggle("loaded", Boolean(patient));
+    if (patient) cart.dataset.rider = patient;
+    else delete cart.dataset.rider;
     const label = [cart.dataset.trolley, patient].filter(Boolean).join(" · ");
     if (cart.firstChild.textContent !== label) cart.firstChild.textContent = label;
   }
@@ -259,7 +297,7 @@ export function createFloor() {
   }
 
   function timedPath(points, elapsed, paused = false) {
-    const progress = reduceMotion.matches ? 1 : elapsed / state.walk_ms;
+    const progress = reduceMotion() ? 1 : elapsed / state.walk_ms;
     return { ...sample(points, ratio, progress), moving: progress >= 0 && progress < 1 && !paused,
       finished: progress >= 1 };
   }
@@ -287,7 +325,7 @@ export function createFloor() {
         at: last.return_at, simulated: last.return_simulated }, time) : { point: actor.homePoint };
       pushing = false;
       cartPose(cart, { point: park }, "reserved");
-    } else if (["en_route", "resuming"].includes(task.status) && stageClock < 0 && !reduceMotion.matches) {
+    } else if (["en_route", "resuming"].includes(task.status) && stageClock < 0 && !reduceMotion()) {
       pose = timedPath(fetchPath, stateClock(task.route_at, task.route_simulated), paused(task.route_simulated));
       phase = "fetch_cart";
       pushing = false;
@@ -298,7 +336,7 @@ export function createFloor() {
       cartPose(cart, pose, phase);
     } else if (task.status === "picked_up") {
       const elapsed = stateClock(task.arrival_at, task.arrival_simulated);
-      const catchUp = reduceMotion.matches ? 0 : task.pickup_blend_ms;
+      const catchUp = reduceMotion() ? 0 : task.pickup_blend_ms;
       const fetchTime = task.route_elapsed < state.walk_ms ? catchUp / 2 : 0;
       if (elapsed < fetchTime) {
         const remaining = remainingPath(fetchPath, ratio, task.route_elapsed / state.walk_ms);
@@ -379,7 +417,7 @@ export function createFloor() {
       } else if (task?.status === "arrived") {
         const elapsed = clock(time, task.arrival_simulated) - task.arrival_at;
         const hasArrival = task.arrival_simulated || task.arrival_at !== 0;
-        const progress = reduceMotion.matches || !hasArrival ? 1 : elapsed / 1000;
+        const progress = reduceMotion() || !hasArrival ? 1 : elapsed / 1000;
         const insidePath = route(actor, task.location, true, task.location, false);
         const points = [...remainingPath(approach, ratio, task.route_elapsed / state.walk_ms), ...insidePath];
         paint(actor, { ...sample(points, ratio, progress), moving: progress < 1 && (!task.arrival_simulated || state.simulation.running) }, "arrived", "處理中");
@@ -416,10 +454,39 @@ export function createFloor() {
     actor.moving = Boolean(pose.moving);
   }
 
+  function drawReaper(time) {
+    const c = state.controller;
+    const sim = state.simulation;
+    floor.dataset.running = String(Boolean(online && sim.running));
+    reaper.hidden = !c?.visible;
+    const now = clock(time, true);
+    const arrival = c?.ambulance_patient ? Math.max(0, Math.min(1, (now - c.ambulance_at) / c.ambulance_ms)) : 1;
+    const arriving = !reduceMotion() && arrival < 1;
+    ambulance.dataset.arriving = String(arriving);
+    if (arriving) ambulance.style.setProperty("--arrival", (20 * (1 - arrival)) + "px");
+    if (reaper.hidden) return sim.running && arriving;
+    const fraction = c.move_ms ? Math.max(0, Math.min(1, (now - c.move_at) / c.move_ms)) : 1;
+    const point = reduceMotion() ? c.to : c.from.map((coordinate, i) => coordinate + (c.to[i] - coordinate) * fraction);
+    reaper.style.left = `${point[0]}%`;
+    reaper.style.top = `${point[1]}%`;
+    reaper.dataset.direction = c.direction;
+    reaper.dataset.mode = c.mode;
+    const swing = c.attack_event_id ? (now - c.attack_at) / c.attack_ms : 1;
+    const animatingAttack = swing >= 0 && swing < 1;
+    const pose = reduceMotion() ? 0 : animatingAttack ? -80 * Math.sin(swing * Math.PI) + 120 * Math.sin(swing * Math.PI / 2) : 0;
+    reaper.style.setProperty("--swing", `${pose}deg`);
+    reaper.style.setProperty("--slash", animatingAttack && swing > .35 ? String(Math.sin(swing * Math.PI)) : "0");
+    reaper.dataset.attacking = String(animatingAttack);
+    return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until || arriving);
+  }
+
   function draw(time = performance.now()) {
     cancelAnimationFrame(frame);
     if (!state) return;
     riding.clear();
+    const drawAgain = drawReaper(time);
+    const hit = state.controller?.hit_until > clock(time, true) ? state.controller.hit_patient : 0;
+    const selected = state.controller?.visible ? state.controller.target : 0;
     for (const resource of state.trolleys) {
       const cart = cartFor(resource.id);
       cart.hidden = resource.status === "disabled";
@@ -431,6 +498,9 @@ export function createFloor() {
       if (actor.type === "nurse") continue;
       const { data } = actor;
       const movement = data.movement;
+      const patient = actor.type === "patient";
+      actor.element.classList.toggle("reaper-hit", patient && data.id === hit);
+      actor.element.classList.toggle("reaper-target", patient && data.id === selected);
       const pose = movement ? timed(actor, movement, time) :
         { point: inside(actor.type === "doctor" ? actor.home : ["triage", "triaging"].includes(data.status) ? "TRIAGE" : data.location, actor),
           finished: true };
@@ -444,7 +514,12 @@ export function createFloor() {
           stage === "moving_to_bed" ? "前往複診" : "支援" : "" : pose.moving ? patientStatus[stage] : "";
       paint(actor, pose, stage, tag);
     }
-    if (online && [...actors.values()].some(actor => actor.moving))
+    for (const cart of carts.values()) {
+      const id = actors.get(cart.dataset.rider)?.data.id;
+      cart.classList.toggle("reaper-hit", Boolean(id && id === hit));
+      cart.classList.toggle("reaper-target", Boolean(id && id === selected));
+    }
+    if (online && (drawAgain || [...actors.values()].some(actor => actor.moving)))
       frame = requestAnimationFrame(draw);
   }
 
@@ -489,7 +564,7 @@ export function createFloor() {
         actors.delete(id);
       }
     }
-    draw();
+    updateMotionMode();
     const featured = actors.get(featuredNurse);
     if (featured) {
       const status = $("#nurse-status");

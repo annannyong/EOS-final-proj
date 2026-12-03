@@ -1,5 +1,6 @@
 import http.cookiejar
 import json
+import math
 import os
 import secrets
 import socket
@@ -82,7 +83,7 @@ class DemoTest(unittest.TestCase):
             cwd=ROOT, env=cls.env,
         )
         cls.addClassCleanup(cls.stop, server)
-        end = time.monotonic() + 6
+        end = time.monotonic() + 15
         while time.monotonic() < end:
             if server.poll() is not None:
                 raise RuntimeError(f"Uvicorn exited: {server.returncode}")
@@ -217,6 +218,139 @@ class DemoTest(unittest.TestCase):
             "role": role, "instance": self.instance, "lease": job["lease"], "review_id": job["id"],
             "action": action, "outcome": outcome,
         }, status)
+
+    def key(self, key, action="press", source="pc", client=None, status=200, browser=None, state=None):
+        state = state or self.staff.state()
+        return (browser or self.staff).send("/api/demo/controller", {
+            "key": key, "action": action, "source": source, "client": client or "ac" * 16,
+            "scene": state["scene"], "instance": state["instance"],
+        }, status)
+
+    def test_controller_attack_waits_for_hit_and_then_for_medical_assessment(self):
+        self.load("consult")
+        phone, case = self.claim("P08")
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
+        scene = self.staff.state()
+        self.key("1", browser=self.browser(), status=401)
+        self.key("X", status=422)
+        self.key("1", source="gpio", status=422)
+        self.key("1")
+        self.assertEqual(self.key("A")["attack_result"], "paused_or_hidden")
+        self.key("0")
+        self.key("3")
+        time.sleep(.14)
+        chosen = self.key("3")
+        self.assertEqual(chosen["target"], case["id"])
+        self.assertEqual(self.key("A")["attack_result"], "out_of_range")
+        self.key("5")
+        self.wait_for_dashboard(lambda s: s["controller"]["y"] < 44)
+        swinging = self.key("A")
+        self.assertEqual(swinging["attack_state"], "swinging")
+        self.assertEqual(swinging["deteriorations"], 0)
+        self.assertIsNone(phone.state("patient")["task"])
+        paused = self.key("0")
+        time.sleep(.55)
+        self.assertEqual(self.staff.state()["controller"]["attack_at"], paused["attack_at"])
+        self.assertIsNone(phone.state("patient")["task"])
+        self.key("0")
+        state = self.wait_for_dashboard(lambda s: s["controller"]["deteriorations"] == 1)
+        controller = state["controller"]
+        self.assertEqual(controller["hit_patient"], case["id"])
+        self.assertEqual(self.case_state(case)["level"], 3)
+        aid = phone.state("patient")["task"]
+        self.assertEqual(aid["source"], "reaper")
+        self.assertEqual(self.key("A")["attack_result"], "cooldown")
+        self.visit(case, "finish", status=409)
+        self.action(aid, "accept")
+        self.action(aid, "arrive")
+        self.action(aid, "complete", level=1, needs_bed=True)
+        after = self.staff.state()
+        self.assertEqual(self.case_state(case)["level"], 1)
+        self.assertEqual(after["controller"]["completed"], 1)
+        self.assertEqual(after["controller"]["responded"], 1)
+        self.assertEqual(after["controller"]["target"], 0)
+        self.assertIn(self.case_state(case)["status"], {"wait_er", "er_reserved"})
+        self.simulation("reset", seed=43, initial=5)
+        reset = self.staff.state()["controller"]
+        self.assertEqual((reset["target"], reset["attacks"], reset["attack_event_id"]), (0, 0, 0))
+        self.assertFalse(reset["visible"])
+        self.key("1", state=scene, status=409)
+
+    def test_controller_deterioration_waits_for_current_transport_handoff(self):
+        _, case = self.prepare_bed()
+        transport = self.assigned_transport(case)
+        self.action(transport, "accept")
+        self.action(transport, "pickup")
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
+        self.key("0")
+        self.key("1")
+        self.key("3")
+        self.key("5")
+        self.wait_for_dashboard(lambda s: math.hypot(
+            (s["controller"]["x"] - 58) * 1.6, s["controller"]["y"] - 68) < 11)
+        self.assertEqual(self.key("A")["attack_state"], "swinging")
+        state = self.wait_for_dashboard(lambda s: s["controller"]["hit_patient"] == case["id"])
+        aid = next(t for t in state["tasks"] if t["source"] == "reaper")
+        self.assertEqual(aid["status"], "queued")
+        still_riding = self.case_state(case)
+        self.assertEqual((still_riding["status"], still_riding["location"], still_riding["destination"]),
+                         ("moving_bed", "R2", "B01"))
+        self.assertEqual(state["beds"][0]["status"], "reserved")
+        self.action(transport, "deliver")
+        state = self.wait_for_dashboard(lambda s: any(
+            t["id"] == aid["id"] and t["status"] == "assigned" for t in s["tasks"]))
+        aid = next(t for t in state["tasks"] if t["id"] == aid["id"])
+        self.assertEqual(aid["location"], "B01")
+        self.assertEqual(state["beds"][0]["status"], "occupied")
+        self.assertTrue(any(t["id"] == transport["id"] and t["status"] == "returning" for t in state["tasks"]))
+
+    def test_keypad_hold_bounds_sources_and_special_events(self):
+        phone, patient = self.prepare_bed()
+        self.transfer(patient, "B01", "moving_bed")
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
+        self.key("0", source="virtual")
+        summoned = self.key("1", source="virtual")
+        self.key("1", "repeat")
+        self.assertEqual(self.staff.state()["controller"]["last_key"], summoned["last_key"])
+        self.assertEqual(self.key("7")["mode"], "patrol")
+        start = self.key("6")["x"]
+        time.sleep(.31)
+        self.key("6", "repeat", client="ed" * 16)
+        time.sleep(.06)
+        # A repeat from the same control owner can advance the route after a long press.
+        for _ in range(39):
+            self.key("6", "repeat")
+            time.sleep(.09)
+        self.key("6", "release")
+        time.sleep(.4)
+        end = self.staff.state()["controller"]
+        self.assertGreater(end["x"], start)
+        self.assertEqual(end["x"], 97)
+        self.assertEqual(end["mode"], "manual")
+        self.key("6", "repeat")
+        self.assertEqual(self.staff.state()["controller"]["last_key"], end["last_key"])
+        self.key("9")
+        self.assertFalse(self.staff.state()["controller"]["visible"])
+        self.key("#")
+        self.assertEqual(self.staff.state()["simulation"]["speed"], 2)
+        self.key("*")
+        self.assertEqual(self.staff.state()["simulation"]["speed"], 1)
+        before = self.staff.state()["attendance"]["system_generated"]
+        self.key("B")
+        self.assertEqual(self.staff.state()["attendance"]["system_generated"], before + 1)
+        self.key("B", "repeat")
+        self.assertEqual(self.staff.state()["attendance"]["system_generated"], before + 1)
+        self.assertTrue(any(p["ambulance"] and p["level"] == 1 for p in self.staff.state()["patients"]))
+        self.key("D")
+        observed = phone.state("patient")
+        self.assertEqual(observed["task"]["source"], "controller")
+        self.assertIsNotNone(observed["patient"]["follow_up"])
+        self.assertEqual(observed["patient"]["location"], "B01")
+        self.key("C")
+        tasks = [t for t in self.staff.state()["tasks"] if t["source"] == "controller"]
+        self.assertEqual(len({t["patient_id"] for t in tasks}), len(tasks))
+        self.assertGreaterEqual(len(tasks), 2)
+        self.assertLessEqual(len(tasks), 4)
 
     def test_triage_nurse_and_station_held_until_critical_pickup(self):
         self.resources(er=1, triage=1)

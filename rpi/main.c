@@ -17,6 +17,18 @@
 static pthread_t thread;
 static sem_t client_slots;
 static const char *core_key;
+static volatile sig_atomic_t listener_fd = -1;
+
+static void stop_listener(int signal_number)
+{
+    (void)signal_number;
+    int fd = listener_fd;
+    listener_fd = -1;
+    if (fd >= 0) {
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
+    }
+}
 
 static void *clock_loop(void *unused)
 {
@@ -150,7 +162,15 @@ int main(void)
         perror("listen");
         return EXIT_FAILURE;
     }
-    core_start(timeout, walk_seconds);
+    listener_fd = listener;
+    struct sigaction stop = {.sa_handler = stop_listener};
+    sigemptyset(&stop.sa_mask);
+    sigaction(SIGINT, &stop, NULL);
+    sigaction(SIGTERM, &stop, NULL);
+    bool demo = !strcmp(setting("ER_DEMO", "0"), "1");
+    int cooldown = number(setting("ER_REAPER_COOLDOWN_MS", "5000"), 1000, 60000);
+    int duration = number(setting("ER_REAPER_ATTACK_MS", "800"), 600, 1000);
+    core_start(timeout, walk_seconds, demo, cooldown, duration);
     if (sem_init(&client_slots, 0, 32)) return EXIT_FAILURE;
     if (pthread_create(&thread, NULL, clock_loop, NULL)) return EXIT_FAILURE;
     if (chip && *chip) {
@@ -163,11 +183,22 @@ int main(void)
         return EXIT_FAILURE;
 #endif
     }
+    if (demo && !strcmp(setting("ER_KEYPAD_ENABLE", "0"), "1")) {
+#ifdef WITH_GPIO
+        const char *keypad_chip = setting("ER_KEYPAD_CHIP", chip && *chip ? chip : "/dev/gpiochip0");
+        unsigned bell_line = chip && *chip ? number(setting("ER_GPIO_LINE", "17"), 0, 100000) : 0;
+        if (keypad_start(keypad_chip, chip, bell_line)) submit_keypad_status(KEYPAD_ERROR);
+        else atexit(keypad_stop);
+#else
+        submit_keypad_status(KEYPAD_ERROR);
+#endif
+    }
     printf("ER Core listening on %s:%s, ack timeout %ds\n", host, port, timeout);
     fflush(stdout);
-    for (;;) {
+    while (listener_fd >= 0) {
         int fd = accept(listener, NULL, NULL);
         if (fd < 0) {
+            if (listener_fd < 0) break;
             if (errno == EINTR) continue;
             perror("accept");
             return EXIT_FAILURE;
@@ -192,4 +223,5 @@ int main(void)
             pthread_detach(worker);
         }
     }
+    return EXIT_SUCCESS;
 }

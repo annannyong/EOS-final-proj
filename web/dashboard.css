@@ -160,9 +160,8 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .actor.walking em::before { animation: step .38s steps(2, jump-none) infinite alternate; }
 .actor.walking em::after { animation: step .38s steps(2, jump-none) infinite alternate-reverse; }
 @keyframes step { from { transform: translateY(-1px); } to { transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) {
-  .actor.walking em::before, .actor.walking em::after { animation: none; }
-}
+[data-motion="reduced"] .actor.walking em::before,
+[data-motion="reduced"] .actor.walking em::after { animation: none; }
 .map-footer { display: flex; gap: 10px; justify-content: space-between; padding: 9px 15px 12px; min-height: 44px; color: var(--muted); font-size: .76rem; }
 .nurse-status { color: var(--teal); font-weight: 650; }
 .activity { display: grid; gap: 12px; }
@@ -332,3 +331,45 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .care-slots div.disabled, .bed.disabled, #parking-slots .disabled { opacity: .42; }
 .self-check-in { display: block; margin: 16px 0; width: max-content; padding: 3px 6px; background: #152f3b; border-radius: 4px; font-size: .73rem; }
 .actor.critical b { color: #ffc0c0; border-color: #ed637e; }
+
+.motion-control { display: inline-flex; align-items: center; gap: 6px; }
+.motion-control select { max-width: 112px; font-size: .76rem; }
+.controller-panel { margin: 16px 0; padding: 12px 16px; }
+.controller-panel summary { cursor: pointer; font-weight: 700; }
+.controller-content { display: grid; grid-template-columns: minmax(215px, 340px) 1fr; gap: 16px; margin-top: 12px; }
+.keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.keypad button {
+  display: grid; align-content: center; gap: 3px; min-height: 51px; padding: 4px;
+  border: 1px solid #644d83; border-radius: 8px; background: #241c35; color: #eee3ff;
+  touch-action: none; user-select: none;
+}
+.keypad button small { font-size: .66rem; }
+.keypad button:active, .keypad button.pressed { background: #694699; box-shadow: 0 0 8px #c589ff9c; }
+.keypad button:disabled { opacity: .45; }
+.controller-information { display: grid; align-content: start; gap: 8px; color: #cdd8e7; font-size: .86rem; }
+.controller-information label { display: flex; align-items: center; gap: 7px; }
+.grim-reaper {
+  position: absolute; z-index: 5; pointer-events: none; width: 52px; height: 45px;
+  transform: translate(-50%, -75%); filter: drop-shadow(0 1px 7px #a147fb);
+}
+.grim-reaper[hidden] { display: none; }
+.grim-reaper svg { width: 100%; height: 100%; overflow: visible; }
+.grim-reaper[data-direction="west"] svg { transform: scaleX(-1); }
+.reaper-float { animation: reaper-float 1.9s ease-in-out infinite alternate; }
+.reaper-cape { transform-origin: 30px 28px; animation: reaper-cape 1.35s ease-in-out infinite alternate; }
+.reaper-blade { transform-origin: 54px 44px; transform: rotate(var(--swing, 0deg)); }
+.reaper-slash { opacity: var(--slash, 0); filter: drop-shadow(0 0 4px #efd9ff); }
+.reaper-target b { outline: 1px solid #d4a0ff; }
+.reaper-hit b { background: #751d39; outline: 1px solid #ff8596; box-shadow: 0 0 8px #ff405b; }
+.reaper-hit b::after { content: " ! 惡化"; color: #ffe9ec; font-weight: 800; }
+.reaper-hit { animation: reaper-hit .4s ease-in-out 3; }
+.ambulance-bay[data-arriving="true"] i { transform: translateX(var(--arrival)); }
+[data-running="false"] :is(.reaper-float, .reaper-cape, .reaper-hit) { animation-play-state: paused; }
+[data-motion="reduced"] :is(.reaper-float, .reaper-cape, .reaper-hit) { animation: none; }
+@keyframes reaper-float { to { transform: translateY(-5px); } }
+@keyframes reaper-cape { to { transform: rotate(-6deg); } }
+@keyframes reaper-hit { 50% { filter: brightness(1.6); } }
+@media (max-width: 660px) {
+  .controller-content { grid-template-columns: 1fr; }
+  .map-footer { flex-wrap: wrap; }
+}

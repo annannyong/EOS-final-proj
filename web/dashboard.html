@@ -50,7 +50,12 @@
             <div id="people" class="people" aria-hidden="true"></div>
           </div>
         </div>
-        <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><span id="walk-speed"></span></div>
+        <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><label class="motion-control">動畫
+          <select id="motion-mode">
+            <option value="full">完整動畫</option><option value="system">跟隨系統</option>
+            <option value="reduced">減少動畫</option>
+          </select>
+        </label><span id="walk-speed"></span></div>
       </section>
       <aside class="activity" aria-label="排程與事件">
         <section class="panel">
@@ -134,6 +139,19 @@
         <div id="suspended-tasks" class="operation-list"></div>
       </section>
     </div>
+    <details id="demo-controller" class="panel controller-panel" hidden>
+      <summary>實體控制器／死神控制</summary>
+      <div class="controller-content">
+        <div class="keypad" id="virtual-keypad" aria-label="4×4 虛擬薄膜鍵盤"></div>
+        <div class="controller-information">
+          <label><input id="pc-keypad" type="checkbox"> 開啟 PC 鍵盤控制</label>
+          <p id="controller-connection"></p>
+          <p id="controller-state"></p>
+          <p id="controller-result" role="status"></p>
+          <p id="controller-stats"></p>
+        </div>
+      </div>
+    </details>
     <section id="simulation" class="panel simulation" aria-labelledby="simulation-title" hidden>
       <div class="panel-heading"><h2 id="simulation-title">自動模擬</h2><span class="pill" id="simulation-status"></span></div>
       <form id="simulation-login" class="simulation-form" hidden>

@@ -50,6 +50,11 @@ def check_manual_routes(browser, page, nurse):
     patient.get_by_role("button", name="緊急求助").click()
     actor = page.locator('[data-nurse="N06"]')
     expect(actor).to_have_attribute("data-stage", "assigned")
+    reduced = browser.new_page(reduced_motion="reduce")
+    reduced.goto(BASE + "/dashboard")
+    reduced.locator("#motion-mode").select_option("system")
+    reduced_nurse = reduced.locator('[data-nurse="N06"]')
+    expect(reduced_nurse).to_have_attribute("data-stage", "assigned")
     nurse.get_by_role("button", name="接單並出發").click()
     expect(actor).to_have_class(WALKING)
     assert actor.evaluate("""actor =>
@@ -57,9 +62,6 @@ def check_manual_routes(browser, page, nurse):
     started = monotonic()
     before = coordinates(actor)
 
-    reduced = browser.new_page(reduced_motion="reduce")
-    reduced.goto(BASE + "/dashboard")
-    reduced_nurse = reduced.locator('[data-nurse="N06"]')
     expect(reduced_nurse).to_have_attribute("data-stage", "at_door")
     assert not reduced_nurse.evaluate("actor => actor.classList.contains('walking')")
     expect(reduced.locator("#tasks")).to_contain_text("等待醫護確認抵達")

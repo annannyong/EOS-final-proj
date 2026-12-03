@@ -32,6 +32,7 @@ ERRORS = {
     "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
     "capacity": "目前已達展示容量上限。",
     "not_found": "找不到這筆案件或任務。",
+    "controller_disabled": "C Core 未開啟展示控制。請以 ER_DEMO=1 啟動核心。",
     "closed": "案件已結束。",
     "assignment": "任務或診間已變更，請依最新指派操作。",
     "transition": "目前無法執行這一步，請依最新進度操作。",
@@ -181,6 +182,15 @@ class Simulation(BaseModel):
                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
 
 
+class ControllerKey(BaseModel):
+    key: Literal["1", "2", "3", "A", "4", "5", "6", "B", "7", "8", "9", "C", "*", "0", "#", "D"]
+    action: Literal["press", "release", "repeat"]
+    source: Literal["pc", "virtual"]
+    client: str = Field(pattern=r"^[0-9a-f]{32}$")
+    scene: int = Field(ge=0, le=2147483647)
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+
+
 class Resources(BaseModel):
     nurses: int = Field(ge=3, le=9)
     doctors: int = Field(ge=1, le=3)
@@ -257,6 +267,7 @@ def project(state, view, session, role=None):
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
         return {**meta, **{key: state[key] for key in fields}, "history": finished,
                 "clinic_schedule": state.get("clinic_schedule"),
+                "controller": state.get("controller") if DEMO else None,
                 "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
     if not meta["authenticated"] or role not in ROLES:
         return meta
@@ -463,6 +474,13 @@ async def control_simulation(body: Simulation, request: Request):
             raise HTTPException(422, "請選擇要觸發的事件。")
         return await core("SIM", "event", body.event)
     return await core("SIM", body.action)
+
+
+@app.post("/api/demo/controller")
+async def controller_key(body: ControllerKey, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("KEY", body.key, body.action, body.source, body.client, body.scene, body.instance)
 
 
 @app.post("/api/demo/resources")

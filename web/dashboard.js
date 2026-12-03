@@ -4,8 +4,10 @@ import {
   transportPhase, urgentKind,
 } from "./shared.js";
 import { createFloor } from "./floor.js";
+import { createController } from "./controller.js";
 
 const floor = createFloor();
+const controller = createController();
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
 const resourcesForm = $("#resource-controls");
@@ -17,9 +19,9 @@ let careChoicesKey;
 let capacityKey;
 let emergencyChoices;
 const sourceNames = { mobile: "手機", gpio: "GPIO", demo_bell: "模擬按鈴", simulation: "系統", scenario: "情境",
-  staff: "院內派工", dashboard: "大螢幕" };
+  staff: "院內派工", dashboard: "大螢幕", reaper: "死神展示", controller: "展示控制器" };
 const eventNames = {
-  gpio: "GPIO", demo: "按鈴", ambulance: "救護車", preempt: "搶占",
+  gpio: "GPIO", controller: "控制器", demo: "按鈴", ambulance: "救護車", preempt: "搶占",
   timeout: "逾時", surge: "同時求助", simulation: "模擬", support: "支援", bed_pressure: "床位",
 };
 let lastState;
@@ -439,6 +441,7 @@ function updateSimulation(state) {
 
 function render(state) {
   lastState = state;
+  controller.update(state);
   updateSimulation(state);
   if (!state.online) {
     $("#metrics").setAttribute("aria-label", "上次同步的急診概況");
@@ -462,6 +465,7 @@ function render(state) {
 }
 
 const feed = stream("dashboard", render, undefined, transport => {
+  controller.setConnected(transport === "online");
   const labels = { connecting: "WebSocket 連線中", online: "WebSocket 已連線", offline: "WebSocket 重連中" };
   $("#transport").textContent = labels[transport];
   $("#transport").classList.toggle("warn", transport !== "online");

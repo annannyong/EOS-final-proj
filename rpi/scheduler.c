@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "core.h"
+#include <math.h>
 
 #include <inttypes.h>
 #include <limits.h>
@@ -37,7 +38,7 @@ enum patient_status { TRIAGE, WAITING, CALLED, CONSULTING, WAIT_BED, IN_BED, DIS
                       WAIT_RECOVERY, RECOVERY, ROOM_RESERVED, MOVING_ROOM };
 enum kind { AID, ON_SITE, ESCORT, TRIAGE_WORK, TRANSPORT, CLINICAL_SUPPORT, ROUND, NURSING_HELP };
 enum progress { QUEUED, ASSIGNED, EN_ROUTE, ARRIVED, PICKED_UP, RETURNING, PARKING_CART, RESUMING, SUSPENDED, DONE };
-enum source { MOBILE, GPIO, DEMO_BUTTON, SIMULATOR, SCENARIO, STAFF, DASHBOARD };
+enum source { MOBILE, GPIO, DEMO_BUTTON, SIMULATOR, SCENARIO, STAFF, DASHBOARD, REAPER, CONTROLLER };
 enum waiting_kind { GENERAL_WAIT, ER_WAIT, OR_WAIT, WAITING_KINDS };
 static const enum patient_status queue_status[] = {WAITING, WAIT_ER, WAIT_OR};
 
@@ -126,6 +127,7 @@ struct checkpoint {
 };
 
 struct task {
+    enum condition demo_assessment;
     int id;
     enum kind kind;
     enum progress progress;
@@ -212,6 +214,31 @@ static struct {
     uint32_t rng;
     int64_t clock, last_tick, next_arrival, bed_pressure_until;
 } sim;
+struct point { double x, y; };
+enum reaper_mode { REAPER_MANUAL, REAPER_PATROL, REAPER_TRACKING };
+static struct {
+    bool visible, swinging, facing_left;
+    enum reaper_mode mode;
+    struct point from, to;
+    int64_t move_at, move_ms, swing_at, cooldown_until, hit_until, ambulance_at;
+    int swing_ms, ambulance_ms;
+    int selected, attack_target, hit_patient, patrol_step, ambulance_patient;
+    uint64_t attack_event_id;
+    unsigned attacks, hits, deteriorations, responded, completed, waiting;
+    int64_t response_ms;
+    char held_key, owner[33];
+    enum key_source held_source;
+    int64_t next_move, hold_until, event_until[3];
+    const char *result, *attack_result;
+} reaper;
+static struct key_event last_key;
+static enum keypad_status keypad_status;
+static uint64_t next_key_event;
+static bool controller_demo;
+static int attack_cooldown_ms, attack_duration_ms;
+static void reset_controller(void);
+static void controller_tick(void);
+static struct point reaper_position(void);
 struct statistics {
     int completed, started, responded, preempted, reassigned, resumed;
     int64_t wait_ms, response_ms, max_wait, max_response, transfer_wait;
@@ -245,7 +272,7 @@ static const char *const conditions[] = {"stable", "mild", "review", "critical"}
 static const char *const doctor_duties[] = {
     "idle", "follow_up_pending", "moving_to_bed", "follow_up_arrived", "follow_up", "returning"
 };
-static const char *const sources[] = { "mobile", "gpio", "demo_bell", "simulation", "scenario", "staff", "dashboard" };
+static const char *const sources[] = { "mobile", "gpio", "demo_bell", "simulation", "scenario", "staff", "dashboard", "reaper", "controller" };
 static const char *const progresses[] = { "queued", "assigned", "en_route", "arrived", "picked_up", "returning", "parking_cart", "resuming", "suspended", "done" };
 static const int nurse_order[NURSES] = { 3, 4, 5, 1, 2, 6, 7, 8, 9 };
 static const int triage_order[NURSES] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
@@ -1258,6 +1285,7 @@ static void reset_demo(const char *preset)
     enabled_beds = BEDS;
     enabled_trolleys = TROLLEYS;
     history_count = 0;
+    reset_controller();
     memset(procedures, 0, sizeof(procedures));
     memset(support_movement, 0, sizeof(support_movement));
     memset(&sim, 0, sizeof(sim));
@@ -1384,7 +1412,9 @@ static void release_room(struct patient *p)
 
 static bool finish_visit(struct patient *p, int doctor, bool bed)
 {
-    if (p->status != CONSULTING || doctor_jobs[doctor].duty != DOCTOR_IDLE) return false;
+    const struct task *aid = active_aid(p->id);
+    if (p->status != CONSULTING || doctor_jobs[doctor].duty != DOCTOR_IDLE || (aid && aid->demo_assessment != STABLE))
+        return false;
     p->visit_finished = care_elapsed(p);
     record_care_complete(p);
     if (bed) {
@@ -1459,6 +1489,10 @@ static void accept_task(struct task *task, bool automated)
 static void arrive_task(struct task *task, bool automated)
 {
     task->progress = ARRIVED;
+    if (task->source == REAPER && task->arrived < 0) {
+        ++reaper.responded;
+        reaper.response_ms += now - task->created;
+    }
     task->arrived = now;
     task->route_elapsed = (task->route_simulated ? sim.clock : now) - task->route_at;
     task->arrival_simulated = automated;
@@ -1495,6 +1529,10 @@ static void complete_task(struct task *task, bool automated)
 {
     task->progress = DONE;
     task->finished = now;
+    if (task->source == REAPER && reaper.waiting) {
+        --reaper.waiting;
+        ++reaper.completed;
+    }
     if (urgent(task->kind)) {
         struct rescue_report *report = find_report(task->rescue_id);
         const struct patient *p = patient_by_id(task->patient);
@@ -2223,14 +2261,15 @@ static void simulation_tick(void)
         } else if (t->progress == EN_ROUTE) arrive_task(t, true);
         else if (t->progress == ARRIVED && (t->kind != CLINICAL_SUPPORT || t->waiting_support)) {
             if (p && observing(p) && (urgent(t->kind) || t->kind == ROUND || t->kind == NURSING_HELP)) {
-                enum condition condition = p->force_er_on_help ? CRITICAL : assess_observation(p);
+                enum condition condition = p->force_er_on_help ? CRITICAL :
+                    t->demo_assessment != STABLE ? t->demo_assessment : assess_observation(p);
                 p->force_er_on_help = false;
                 finish_observation_check(t, p, condition, true);
                 continue;
             }
             if (p && urgent(t->kind) && p->status != DISCHARGED) {
                 unsigned severity = random_next() % 40;
-                if (p->needs_er || p->force_er_on_help || severity == 0) {
+                if (p->needs_er || p->force_er_on_help || t->demo_assessment == CRITICAL || severity == 0) {
                     p->force_er_on_help = false;
                     triage(p, 1, p->needs_bed, true, true);
                 }
@@ -2341,7 +2380,7 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
         struct task *t = &tasks[i];
         if (!t->id) continue;
         if (t->simulated_patient) {
-            if (t->source == SIMULATOR || t->kind == TRIAGE_WORK ||
+            if (t->source == SIMULATOR || t->source == REAPER || t->source == CONTROLLER || t->kind == TRIAGE_WORK ||
                 (t->kind == TRANSPORT && t->progress != RETURNING) || t->kind == CLINICAL_SUPPORT) {
                 if (t->kind == TRANSPORT && t->progress != DONE) free_trolley(t);
                 *t = (struct task){0};
@@ -2350,6 +2389,7 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
             t->patient = t->patient_number = 0;
             t->simulated_patient = false;
         }
+        if (t->source == REAPER) t->source = CONTROLLER;
         rebase_task_clock(t);
     }
     for (int i = 0; i < PATIENTS; ++i) {
@@ -2383,6 +2423,7 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
         }
     }
     memset(&sim, 0, sizeof(sim));
+    reset_controller();
     stats[1] = (struct statistics){0};
     for (int i = 0; i < RESCUE_REPORTS; ++i)
         if (reports[i].simulated) reports[i] = (struct rescue_report){0};
@@ -2913,12 +2954,43 @@ static void operations_json(struct output *out)
     append(out, "]}");
 }
 
+static void controller_json(struct output *out)
+{
+    const char *const modes[] = {"manual", "patrol", "tracking"};
+    const char *const gpio[] = {"disabled", "edge", "polling", "error"};
+    const char *const sources[] = {"pc", "virtual", "gpio"};
+    const char *const actions[] = {"press", "release", "repeat"};
+    struct point at = reaper_position();
+    append(out, "{\"enabled\":%s,\"gpio\":\"%s\",\"visible\":%s,\"mode\":\"%s\","
+           "\"x\":%.3f,\"y\":%.3f,\"from\":[%.3f,%.3f],\"to\":[%.3f,%.3f],"
+           "\"move_at\":%" PRId64 ",\"move_ms\":%" PRId64 ",\"direction\":\"%s\","
+           "\"target\":%d,\"attack_target\":%d,\"attack_state\":\"%s\","
+           "\"attack_event_id\":%" PRIu64 ",\"attack_at\":%" PRId64 ",\"attack_ms\":%d,"
+           "\"cooldown_until\":%" PRId64 ",\"hit_patient\":%d,\"hit_until\":%" PRId64 ","
+           "\"ambulance_patient\":%d,\"ambulance_at\":%" PRId64 ",\"ambulance_ms\":%d,\"result\":\"%s\",\"attack_result\":\"%s\",\"attacks\":%u,\"hits\":%u,\"deteriorations\":%u,"
+           "\"waiting\":%u,\"completed\":%u,\"response_ms\":%" PRId64 ",\"responded\":%u,\"last_key\":",
+           controller_demo ? "true" : "false", gpio[keypad_status], reaper.visible ? "true" : "false",
+           modes[reaper.mode], at.x, at.y, reaper.from.x, reaper.from.y, reaper.to.x, reaper.to.y,
+           reaper.move_at, reaper.move_ms, reaper.facing_left ? "west" : "east", reaper.selected,
+           reaper.attack_target, reaper.swinging ? "swinging" : "idle", reaper.attack_event_id, reaper.swing_at,
+           reaper.swing_ms, reaper.cooldown_until, reaper.hit_patient, reaper.hit_until,
+           reaper.ambulance_patient, reaper.ambulance_at, reaper.ambulance_ms, reaper.result, reaper.attack_result, reaper.attacks, reaper.hits, reaper.deteriorations, reaper.waiting, reaper.completed,
+           reaper.response_ms, reaper.responded);
+    if (last_key.event_id)
+        append(out, "{\"key\":\"%c\",\"source\":\"%s\",\"action\":\"%s\",\"timestamp\":%" PRId64 ",\"event_id\":%" PRIu64 "}",
+               last_key.key, sources[last_key.source], actions[last_key.action], last_key.timestamp, last_key.event_id);
+    else append(out, "null");
+    append(out, "}");
+}
+
 static void snapshot(struct output *out)
 {
     append(out, "{\"instance\":\"%s\",\"revision\":%d,\"scene\":%d,"
            "\"clock_ms\":%" PRId64 ",\"walk_ms\":%d,\"simulation\":",
            instance, revision, scene, now, walk_ms);
     simulation_json(out);
+    append(out, ",\"controller\":");
+    controller_json(out);
     append(out, ",\"care_settings\":{\"round_interval\":%d,\"round_min\":%d,\"round_max\":%d,"
            "\"observation_min\":%d,\"observation_max\":%d,\"postoperative_min\":%d,\"postoperative_max\":%d,"
            "\"abnormal_rate\":%d,\"surgery_rate\":%d}", care_settings.round_interval, care_settings.round_min,
@@ -3273,6 +3345,7 @@ static const char *simulation_command(char **args, int count)
             simulation_tick();
             finish_returns();
             sim.running = false;
+            reaper.held_key = 0;
             record_event("simulation", "已暫停自動模擬");
         }
     } else if (!strcmp(action, "configure") && count == 4) {
@@ -3500,6 +3573,456 @@ static const char *review_action(char **args, struct output *out)
     return NULL;
 }
 
+/* Normalized patient anchors and corridor waypoints shared with web/floor.js. */
+struct map_room { struct point point, door, turn; };
+static const struct map_room map_rooms[] = {
+    [WAIT_A] = {{12,30},{12,42}}, [ROOM_1] = {{32,34},{32,42}},
+    [ROOM_2] = {{50,34},{50,42}}, [ROOM_3] = {{68,34},{68,42}},
+    [RESUS] = {{88,34},{88,42}}, [SURGERY] = {{88,89},{79,87},{78.5,87}},
+    [STATION] = {{46,76},{46,56}}, [ENTRY] = {{6,84},{13,56},{13,72}},
+    [TRIAGE_DESK] = {{30,80},{30,56}}, [AMBULANCE_BAY] = {{96,49},{96,49}},
+    [EXIT] = {{6,94},{13,56},{13,72}}, [SUPPORT] = {{83,68},{88,56}},
+    [PARKING] = {{46,92},{46,56},{46,84}},
+    [ER_1] = {{83.5,30},{88,42},{88,34}}, [ER_2] = {{92.5,30},{88,42},{88,34}},
+    [OR_1] = {{88,89},{79,87},{78.5,87}},
+    [TR_1] = {{26.2,76},{30,56},{30,66}}, [TR_2] = {{34,76},{30,56},{30,66}}
+};
+
+static struct map_room patient_room(const struct patient *p, int place)
+{
+    int index = p->number - 1;
+    struct map_room room = map_rooms[place];
+    if (place >= BED_1 && place < ENTRY) {
+        int bed = place - BED_1;
+        double y = bed < 5 ? 72 : 89;
+        return (struct map_room){{58 + bed % 5 * 4.1,y},{66,56},{66,y}};
+    }
+    if (place == WAIT_A) {
+        int seat = (p->id - 1) % 15;
+        room.point = (struct point){4.5 + seat % 5 * 3.9, 26 + seat / 5 * 5.5};
+    } else if (place == TRIAGE_DESK) {
+        room.point = (struct point){25 + index % 5 * 2.4, 76 + index / 5 % 3 * 6};
+    } else if (place == ENTRY) {
+        room.point = (struct point){5 + index % 4 * 2, 80 + index / 4 % 2 * 7};
+    } else if (place == TR_1 || place == TR_2) {
+        room.point.x += 1.6;
+    } else if ((place >= ROOM_1 && place <= RESUS) || specialist_location(place)) {
+        room.point.x += 1.4;
+    }
+    return room;
+}
+
+static double point_distance(struct point a, struct point b)
+{
+    return hypot((a.x - b.x) * 1.6, a.y - b.y);
+}
+
+static struct point between(struct point a, struct point b, double progress)
+{
+    double t = fmin(1, fmax(0, progress));
+    return (struct point){a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+}
+
+static int outward_points(struct point *path, struct map_room room, bool door, bool side)
+{
+    int n = 0;
+    if (!door) path[n++] = room.point;
+    if (!door && room.turn.x && !side) path[n++] = room.turn;
+    path[n++] = room.door;
+    if (side) path[n++] = room.turn;
+    path[n++] = (struct point){side ? room.turn.x : room.door.x, 49};
+    return n;
+}
+
+static int patient_path(struct point *path, const struct patient *p, const struct movement *m, bool loaded)
+{
+    struct map_room from = patient_room(p, m->from), to = patient_room(p, m->to);
+    if (m->from == m->to && m->from_door == m->to_door && !loaded) {
+        path[0] = m->from_door ? from.door : from.point;
+        return 1;
+    }
+    int n = outward_points(path, from, m->from_door, m->from == OR_1 || m->from == SURGERY);
+    struct point end[5];
+    if (m->from == m->to && !loaded) {
+        n = outward_points(end, from, false, m->from == OR_1 || m->from == SURGERY) - 1;
+        for (int i = 0; i < n; ++i) path[i] = end[m->from_door ? n - i - 1 : i];
+        return n;
+    }
+    int length = outward_points(end, to, m->to_door, m->to == OR_1 || m->to == SURGERY);
+    for (int i = length - 1; i >= 0; --i) path[n++] = end[i];
+    if (loaded) {
+        path[n - 1] = patient_room(p, m->to).point;
+        if ((m->to >= ROOM_1 && m->to <= RESUS) || specialist_location(m->to)) path[n - 1].x -= 1.4;
+        path[n - 1].y -= 4;
+    }
+    return n;
+}
+
+static struct point path_position(const struct point *path, int n, double progress, int *next)
+{
+    double length = 0;
+    for (int i = 1; i < n; ++i) length += point_distance(path[i - 1], path[i]);
+    double left = fmin(1, fmax(0, progress)) * length;
+    for (int i = 1; i < n; ++i) {
+        double segment = point_distance(path[i - 1], path[i]);
+        if (segment > 0 && left <= segment) {
+            *next = i;
+            return between(path[i - 1], path[i], left / segment);
+        }
+        left -= segment;
+    }
+    *next = n;
+    return path[n - 1];
+}
+
+static struct point patient_point(const struct patient *p)
+{
+    const struct task *transport = in_transport(p) ? active_transfer(p->id) : NULL;
+    struct point path[36];
+    int next;
+    if (transport && transport->progress == PICKED_UP) {
+        struct movement m = {.from = transport->location, .to = transport->bed};
+        int n = patient_path(path, p, &m, true);
+        double elapsed = care_time(transport->arrival_simulated) - transport->arrival_at - transport->pickup_blend_ms;
+        return path_position(path, n, elapsed / (walk_ms - transport->pickup_blend_ms), &next);
+    }
+    if (!p->movement.active) {
+        int place = p->status == TRIAGE || p->status == TRIAGING ? TRIAGE_DESK : p->location;
+        return patient_room(p, place).point;
+    }
+    int n = 0;
+    for (int i = 0; i < p->previous_count; ++i) {
+        const struct approach *step = &p->previous[i];
+        n += patient_path(path + n, p, &step->movement, false);
+        struct point at = path_position(path, n, (double)step->elapsed / walk_ms, &next);
+        memmove(path + 1, path + next, (size_t)(n - next) * sizeof(*path));
+        path[0] = at;
+        n = 1 + n - next;
+    }
+    n += patient_path(path + n, p, &p->movement, false);
+    return path_position(path, n, (double)(care_time(p->movement.simulated) - p->movement.at) / walk_ms, &next);
+}
+
+static bool reaper_target(const struct patient *p)
+{
+    return p && p->id && p->level != 1 && !p->needs_er && p->status != DISCHARGED &&
+           !specialist_location(p->location) && p->status != WAIT_OR && p->status != OR_RESERVED &&
+           p->status != MOVING_OR && p->status != WAIT_ER && p->status != ER_RESERVED &&
+           p->status != MOVING_ER && !active_aid(p->id) && !handoff_task(p->id);
+}
+
+static struct point reaper_position(void)
+{
+    return reaper.move_ms ? between(reaper.from, reaper.to, (double)(sim.clock - reaper.move_at) / reaper.move_ms) :
+                            reaper.to;
+}
+
+static void move_reaper(struct point to, int64_t duration)
+{
+    reaper.from = reaper_position();
+    reaper.to = (struct point){fmin(97, fmax(3, to.x)), fmin(96, fmax(6, to.y))};
+    reaper.move_at = sim.clock;
+    reaper.move_ms = duration;
+    if (fabs(reaper.to.x - reaper.from.x) > .1) reaper.facing_left = reaper.to.x < reaper.from.x;
+}
+
+static void reset_controller(void)
+{
+    memset(&reaper, 0, sizeof(reaper));
+    reaper.to = reaper.from = (struct point){48,49};
+    reaper.result = reaper.attack_result = "ready";
+    last_key = (struct key_event){0};
+}
+
+static void controller_result(const char *result, const char *message)
+{
+    reaper.result = result;
+    record_event("controller", "%s", message);
+}
+
+static bool request_demo_aid(struct patient *p, enum source source, enum condition assessment)
+{
+    struct task *task = new_task(AID, p->location, p->id, source);
+    if (!task) return false;
+    task->auto_managed = p->auto_managed;
+    task->demo_assessment = assessment;
+    if (assessment != STABLE) {
+        care_record(p, "demo_deterioration", 0);
+        if (observing(p)) request_follow_up(p, p->auto_managed);
+        if (p->primary_doctor)
+            record_event("care", "D%02d 收到 %c%02d 病情惡化通知", p->primary_doctor, case_prefix(p), p->number);
+    }
+    return true;
+}
+
+static struct patient *choose_target(int previous, bool observation, bool random)
+{
+    struct patient *next = NULL, *first = NULL;
+    unsigned count = 0;
+    for (int i = 0; i < PATIENTS; ++i) {
+        struct patient *p = &patients[i];
+        if (!reaper_target(p) || (observation && !observing(p))) continue;
+        if (random) {
+            if (random_next() % ++count == 0) next = p;
+        } else {
+            if (!first || p->id < first->id) first = p;
+            if (p->id > previous && (!next || p->id < next->id)) next = p;
+        }
+    }
+    return next ? next : first;
+}
+
+static struct patient *nearest_target(void)
+{
+    struct point at = reaper_position();
+    struct patient *nearest = NULL;
+    double reach = 13;
+    for (int i = 0; i < PATIENTS; ++i) {
+        struct patient *p = &patients[i];
+        if (!reaper_target(p)) continue;
+        double distance = point_distance(at, patient_point(p));
+        if (distance <= reach) {
+            nearest = p;
+            reach = distance;
+        }
+    }
+    return nearest;
+}
+
+static void attack_result(const char *result, const char *message)
+{
+    reaper.attack_result = result;
+    controller_result(result, message);
+}
+
+static void swing_reaper(void)
+{
+    if (!reaper.visible || !sim.running) {
+        attack_result("paused_or_hidden", "揮刀失敗｜請先召喚死神並開始模擬");
+        return;
+    }
+    if (sim.clock < reaper.cooldown_until ||
+        (reaper.attack_event_id && sim.clock - reaper.swing_at < reaper.swing_ms)) {
+        attack_result("cooldown", "揮刀失敗｜冷卻中");
+        return;
+    }
+    struct patient *p = reaper.selected ? patient_by_id(reaper.selected) : nearest_target();
+    if (!reaper_target(p)) {
+        attack_result("no_target", "揮刀失敗｜沒有範圍內的有效病患");
+        return;
+    }
+    struct point at = reaper_position(), target = patient_point(p);
+    if (point_distance(at, target) > 13) {
+        attack_result("out_of_range", "揮刀失敗｜目標超出攻擊範圍");
+        return;
+    }
+    move_reaper(at, 0);
+    reaper.facing_left = target.x < at.x;
+    reaper.swinging = true;
+    reaper.swing_at = sim.clock;
+    reaper.swing_ms = attack_duration_ms * sim.speed;
+    reaper.cooldown_until = sim.clock + attack_cooldown_ms;
+    reaper.attack_target = p->id;
+    reaper.attack_event_id = last_key.event_id;
+    ++reaper.attacks;
+    attack_result("swinging", "死神揮動鐮刀");
+}
+
+static void controller_tick(void)
+{
+    if (!controller_demo || !reaper.visible) return;
+    struct patient *target = patient_by_id(reaper.selected);
+    if (reaper.selected && !reaper_target(target)) {
+        reaper.selected = 0;
+        if (reaper.mode == REAPER_TRACKING) reaper.mode = REAPER_MANUAL;
+        move_reaper(reaper_position(), 0);
+    }
+    if (!sim.running) return;
+    if (reaper.swinging && sim.clock - reaper.swing_at >= reaper.swing_ms * 3 / 5) {
+        reaper.swinging = false;
+        struct patient *p = patient_by_id(reaper.attack_target);
+        if (!reaper_target(p) || point_distance(reaper_position(), patient_point(p)) > 13) {
+            attack_result("miss", "揮刀落空｜目標移動或已不符合條件");
+        } else {
+            ++reaper.hits;
+            if (!request_demo_aid(p, REAPER, CRITICAL)) {
+                attack_result("capacity", "命中｜目前無法新增緊急任務");
+            } else {
+                ++reaper.deteriorations;
+                ++reaper.waiting;
+                reaper.hit_patient = p->id;
+                reaper.hit_until = sim.clock + 2200;
+                reaper.result = reaper.attack_result = "hit";
+                record_event("controller", "鐮刀命中 %c%02d｜病情惡化，啟動緊急評估", case_prefix(p), p->number);
+                settle();
+            }
+        }
+    }
+    if (reaper.attack_event_id && sim.clock - reaper.swing_at < reaper.swing_ms) return;
+    if (reaper.mode == REAPER_TRACKING && reaper.selected && sim.clock - reaper.move_at >= reaper.move_ms) {
+        struct point at = reaper_position(), p = patient_point(target);
+        double distance = point_distance(at, p);
+        if (distance > 7.5) move_reaper(between(at, p, fmin(9 + sim.speed * 2, distance - 7) / distance), 280 * sim.speed);
+    } else if (reaper.mode == REAPER_PATROL && sim.clock - reaper.move_at >= reaper.move_ms) {
+        const struct point patrol[] = {{15,44},{27,76},{66,60},{85,76},{88,43},{48,21}};
+        move_reaper(patrol[reaper.patrol_step++ % (sizeof(patrol) / sizeof(*patrol))], 3300);
+    }
+}
+
+static void keypad_special(char key)
+{
+    int slot = key - 'B';
+    if (!sim.configured || !sim.running) {
+        controller_result("start_required", "請先開始模擬再觸發展示事件");
+        return;
+    }
+    if (sim.clock < reaper.event_until[slot]) {
+        controller_result("event_cooldown", "展示事件冷卻中");
+        return;
+    }
+    reaper.event_until[slot] = sim.clock + 2400;
+    if (key == 'B') {
+        struct patient *p = spawn_patient(true);
+        if (!p) {
+            controller_result("capacity", "無法新增救護車病患｜場景容量已滿");
+            return;
+        }
+        p->level = 1;
+        p->needs_er = p->needs_bed = true;
+        reaper.ambulance_patient = p->id;
+        reaper.ambulance_at = sim.clock;
+        reaper.ambulance_ms = sim.speed * 1000;
+        controller_result("ambulance", "救護車抵達｜第 1 級病患送往檢傷");
+    } else if (key == 'C') {
+        int accepted = 0;
+        for (int i = 0; i < 3; ++i) {
+            struct patient *p = choose_target(0, false, true);
+            if (!p || !request_demo_aid(p, CONTROLLER, STABLE)) break;
+            ++accepted;
+        }
+        if (accepted) {
+            reaper.result = "surge";
+            record_event("surge", "控制器觸發同時緊急求助｜%d 位病患", accepted);
+        } else controller_result("no_target", "沒有可觸發緊急求助的病患");
+    } else {
+        struct patient *p = choose_target(0, true, true);
+        if (p && request_demo_aid(p, CONTROLLER, REVIEW)) {
+            reaper.result = "observation";
+            record_event("care", "%c%02d 留觀病情惡化｜通知主責醫師及護理師", case_prefix(p), p->number);
+        } else controller_result(p ? "capacity" : "no_observation", "沒有可安排的留觀惡化任務");
+    }
+    settle();
+}
+
+static const char *handle_key(struct key_event event, const char *owner)
+{
+    if (!controller_demo) return "controller_disabled";
+    if (!event.key || !strchr(KEYPAD_KEYS, event.key)) return "invalid";
+    const char *const key_sources[] = {"PC Keyboard", "Virtual Keypad", "RPi GPIO"};
+    bool direction = keypad_direction(event.key);
+    bool owns_key = event.source == reaper.held_source && !strcmp(owner, reaper.owner);
+    if (event.action == KEY_RELEASE) {
+        if (owns_key && event.key == reaper.held_key) reaper.held_key = 0;
+        return NULL;
+    }
+    if (event.action == KEY_REPEAT &&
+        (!direction || !owns_key || event.key != reaper.held_key ||
+         (event.source != KEY_GPIO && now > reaper.hold_until))) return NULL;
+    if (event.action == KEY_PRESS && last_key.key == event.key && now - last_key.timestamp < 110)
+        return NULL;
+    if (direction && event.action == KEY_REPEAT && now < reaper.next_move) return NULL;
+    event.timestamp = now;
+    event.event_id = ++next_key_event;
+    last_key = event;
+    if (event.action == KEY_PRESS)
+        record_event("controller", "%s 按鍵 %c", key_sources[event.source], event.key);
+    if (direction) {
+        if (!reaper.visible || !sim.running || reaper.swinging) return NULL;
+        reaper.mode = REAPER_MANUAL;
+        reaper.selected = 0;
+        reaper.held_key = event.key;
+        reaper.held_source = event.source;
+        snprintf(reaper.owner, sizeof(reaper.owner), "%s", owner);
+        // Each repeat moves a single step. A delayed browser repeat can expire without leaving
+        // automatic movement running, while GPIO emits repeats only while scanning a stable key.
+        reaper.hold_until = now + (event.action == KEY_PRESS ? 1600 : 900);
+        reaper.next_move = now + 75;
+        struct point p = reaper_position();
+        if (event.key == '2') p.y -= 4;
+        if (event.key == '8') p.y += 4;
+        if (event.key == '4') p.x -= 4;
+        if (event.key == '6') p.x += 4;
+        move_reaper(p, (event.action == KEY_PRESS ? 360 : 220) * sim.speed);
+    } else if (event.key == '0') {
+        if (sim.running) {
+            char *args[] = {"SIM", "pause"};
+            return simulation_command(args, 2);
+        }
+        char *args[] = {"SIM", "start", "42", "15", "8", "1"};
+        const char *error = simulation_command(args, 6);
+        if (!error) last_key = event; /* Initial creation resets transient controller state. */
+        return error;
+    } else if (event.key == '*' || event.key == '#') {
+        if (!sim.configured) {
+            controller_result("start_required", "請先建立模擬場景");
+        } else {
+            int speed = sim.speed + (event.key == '#' ? 1 : -1);
+            if (speed >= 1 && speed <= 4) {
+                sim.speed = speed;
+                record_event("simulation", "控制器設定模擬速度｜%d 倍", speed);
+            }
+        }
+    } else if (event.key >= 'B' && event.key <= 'D') {
+        keypad_special(event.key);
+    } else if (event.key == '1') {
+        if (!reaper.visible) {
+            reaper.visible = true;
+            controller_result("summoned", "死神已召喚");
+        }
+    } else if (event.key == '9') {
+        move_reaper(reaper_position(), 0);
+        if (reaper.swinging) reaper.attack_result = "cancelled";
+        reaper.visible = reaper.swinging = false;
+        reaper.attack_event_id = reaper.attack_target = 0;
+        reaper.selected = reaper.held_key = 0;
+        reaper.mode = REAPER_MANUAL;
+        controller_result("hidden", "死神已隱藏");
+    } else if (event.key == 'A') {
+        swing_reaper();
+    } else if (!reaper.visible) {
+        controller_result("hidden", "請先召喚死神");
+    } else if (event.key == '3') {
+        struct patient *p = choose_target(reaper.selected, false, false);
+        reaper.selected = p ? p->id : 0;
+        if (p) {
+            reaper.result = "selected";
+            record_event("controller", "選擇 %c%02d 為目標", case_prefix(p), p->number);
+        } else controller_result("no_target", "目前沒有可鎖定的病患");
+    } else if (event.key == '5') {
+        if (!reaper.selected) {
+            struct patient *p = choose_target(0, false, false);
+            reaper.selected = p ? p->id : 0;
+        }
+        if (reaper.selected) {
+            reaper.mode = reaper.mode == REAPER_TRACKING ? REAPER_MANUAL : REAPER_TRACKING;
+            reaper.held_key = 0;
+            move_reaper(reaper_position(), 0);
+            if (reaper.mode == REAPER_TRACKING) {
+                const struct patient *p = patient_by_id(reaper.selected);
+                reaper.result = "tracking";
+                record_event("controller", "死神鎖定並追蹤 %c%02d", case_prefix(p), p->number);
+            } else controller_result("selected", "停止跟隨目前目標");
+        } else controller_result("no_target", "目前沒有可鎖定的病患");
+    } else if (event.key == '7') {
+        reaper.mode = reaper.mode == REAPER_PATROL ? REAPER_MANUAL : REAPER_PATROL;
+        reaper.selected = reaper.held_key = 0;
+        move_reaper(reaper_position(), 0);
+        controller_result(reaper.mode == REAPER_PATROL ? "patrol" : "manual",
+                          reaper.mode == REAPER_PATROL ? "死神切換自動巡遊" : "死神切換手動控制");
+    }
+    return NULL;
+}
+
 static const char *command(char *line, struct output *out)
 {
     char *args[12] = {0};
@@ -3514,6 +4037,22 @@ static const char *command(char *line, struct output *out)
     const char *op = args[0];
     if (!strcmp(op, "STATE") && count == 1) {
         snapshot(out);
+    } else if (!strcmp(op, "KEY") && count == 7) {
+        if (strcmp(args[6], instance) || positive(args[5]) != scene || (!scene && strcmp(args[5], "0"))) return "assignment";
+        if (strlen(args[1]) != 1 || strlen(args[4]) != 32 ||
+            strspn(args[4], "0123456789abcdef") != 32) return "invalid";
+        enum key_source source;
+        if (!strcmp(args[3], "pc")) source = KEY_PC;
+        else if (!strcmp(args[3], "virtual")) source = KEY_VIRTUAL;
+        else return "invalid";
+        enum key_action action;
+        if (!strcmp(args[2], "press")) action = KEY_PRESS;
+        else if (!strcmp(args[2], "release")) action = KEY_RELEASE;
+        else if (!strcmp(args[2], "repeat")) action = KEY_REPEAT;
+        else return "invalid";
+        const char *error = handle_key((struct key_event){.key = args[1][0], .action = action, .source = source}, args[4]);
+        if (error) return error;
+        controller_json(out);
     } else if (!strcmp(op, "REGISTER") && count == 4) {
         int location = location_id(args[2]);
         if (!valid_owner(args[1]) || location != WAIT_A || !*args[3] ||
@@ -3647,6 +4186,8 @@ static const char *command(char *line, struct output *out)
 struct event {
     enum event_type type;
     char *line, *reply;
+    struct key_event key;
+    enum keypad_status keypad;
     bool done;
     pthread_cond_t finished;
 };
@@ -3659,17 +4200,34 @@ static pthread_cond_t available = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t space = PTHREAD_COND_INITIALIZER;
 static pthread_t scheduler;
 
-void submit_event(enum event_type type, char *line, char *reply)
+static void enqueue(struct event *event)
 {
-    struct event event = { .type = type, .line = line, .reply = reply };
-    pthread_cond_init(&event.finished, NULL);
+    pthread_cond_init(&event->finished, NULL);
     pthread_mutex_lock(&mutex);
     while (count == QUEUE_SIZE) pthread_cond_wait(&space, &mutex);
-    queue[(head + count++) % QUEUE_SIZE] = &event;
+    queue[(head + count++) % QUEUE_SIZE] = event;
     pthread_cond_signal(&available);
-    while (!event.done) pthread_cond_wait(&event.finished, &mutex);
+    while (!event->done) pthread_cond_wait(&event->finished, &mutex);
     pthread_mutex_unlock(&mutex);
-    pthread_cond_destroy(&event.finished);
+    pthread_cond_destroy(&event->finished);
+}
+
+void submit_event(enum event_type type, char *line, char *reply)
+{
+    struct event event = {.type = type, .line = line, .reply = reply};
+    enqueue(&event);
+}
+
+void submit_keypad(char key, enum key_action action)
+{
+    struct event event = {.type = KEYPAD_INPUT, .key = {.key = key, .action = action, .source = KEY_GPIO}};
+    enqueue(&event);
+}
+
+void submit_keypad_status(enum keypad_status status)
+{
+    struct event event = {.type = KEYPAD_STATUS, .keypad = status};
+    enqueue(&event);
 }
 
 static void *schedule(void *unused)
@@ -3687,6 +4245,7 @@ static void *schedule(void *unused)
         now = monotonic_ms();
         advance_sim_clock();
         update_usage();
+        controller_tick();
         if (event->type == NETWORK) {
             struct output out = { event->reply, REPLY_SIZE };
             const char *error = command(event->line, &out);
@@ -3700,6 +4259,13 @@ static void *schedule(void *unused)
                 if (task) task_json(&out, task);
                 else append(&out, "{\"error\":\"capacity\"}");
             }
+        } else if (event->type == KEYPAD_INPUT) {
+            handle_key(event->key, "gpio");
+        } else if (event->type == KEYPAD_STATUS) {
+            keypad_status = event->keypad;
+            if (keypad_status == KEYPAD_ERROR && reaper.held_source == KEY_GPIO) reaper.held_key = 0;
+            const char *const labels[] = {"停用", "GPIO 鍵盤已連線｜邊緣事件", "GPIO 鍵盤已連線｜輪詢", "GPIO 鍵盤初始化或讀取失敗"};
+            record_event("gpio", "%s", labels[keypad_status]);
         } else {
             check_timeouts();
             simulation_tick();
@@ -3717,8 +4283,12 @@ static void *schedule(void *unused)
     return NULL;
 }
 
-void core_start(int timeout_seconds, int walk_seconds)
+void core_start(int timeout_seconds, int walk_seconds, bool demo, int cooldown, int duration)
 {
+    controller_demo = demo;
+    attack_cooldown_ms = cooldown;
+    attack_duration_ms = duration;
+    reset_controller();
     ack_timeout = timeout_seconds;
     walk_ms = walk_seconds * 1000;
     struct timespec wall;

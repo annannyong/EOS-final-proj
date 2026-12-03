@@ -155,7 +155,7 @@ python3 -m venv .venv
 
 ```bash
 # 終端機 1：C 核心
-./rpi/er-core
+ER_DEMO=1 ./rpi/er-core
 ```
 
 ```bash
@@ -217,6 +217,147 @@ ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 ER_DEMO=1 \
 | `ER_STAFF_USER`、`ER_STAFF_PASSWORD` | 院內帳密。正式關閉展示模式時必須設定密碼 |
 | `ER_SESSION_KEY` | 固定長亂數可讓 PC 伺服器重啟後繼續識別既有瀏覽器 Cookie。預設每次啟動重新產生 |
 | `ER_COOKIE_SECURE` | 經 HTTPS 反向代理部署時可設為 1，限制 Cookie 只經 HTTPS 傳送 |
+
+## PC／VirtualBox 控制器 Demo
+
+在 Ubuntu 或 VirtualBox Ubuntu 的 Linux 終端機執行。PC 版不需要安裝 libgpiod。
+
+```bash
+sudo apt install git build-essential python3 python3-venv
+git clone https://github.com/annannyong/EOS-final-proj.git
+cd EOS-final-proj
+git pull --ff-only
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+make -C rpi
+```
+
+在專案根目錄分開開兩個終端機。
+
+```bash
+# 終端機 1
+ER_DEMO=1 ./rpi/er-core
+
+# 終端機 2
+ER_DEMO=1 .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
+```
+
+開啟 `http://127.0.0.1:3000/dashboard`，在「自動模擬」以 `er`／`er-demo` 登入。重設並開始場景。展開「實體控制器／死神控制」，直接點選虛擬鍵盤，或勾選「開啟 PC 鍵盤控制」。輸入欄或表單有焦點時，先點平面圖空白處離開表單。解除勾選、失焦、分頁隱藏與斷線都會停止送出長按事件。
+
+| 薄膜／虛擬按鍵 | 功能 | PC 按鍵 |
+| --- | --- | --- |
+| 1 | 召喚死神 | 1、Numpad1 |
+| 2 | 向上移動 | 2、Numpad2、↑ |
+| 3 | 切換合法目標 | 3、Numpad3 |
+| A | 在範圍內揮刀 | A |
+| 4 | 向左移動 | 4、Numpad4、← |
+| 5 | 啟用或停止鎖定追蹤 | 5、Numpad5 |
+| 6 | 向右移動 | 6、Numpad6、→ |
+| B | 第 1 級病患乘救護車抵達 | B |
+| 7 | 切換自動巡遊 | 7、Numpad7 |
+| 8 | 向下移動 | 8、Numpad8、↓ |
+| 9 | 隱藏死神 | 9、Numpad9 |
+| C | 最多三位病患同時緊急求助 | C |
+| * | 降低模擬倍速 | *、-、NumpadSubtract |
+| 0 | 暫停或繼續模擬 | 0、Numpad0、空白鍵 |
+| # | 提高模擬倍速 | #、+、NumpadAdd |
+| D | 一位留觀病患突然惡化 | D |
+
+字母不分大小寫。長按方向鍵會連續移動。其他按鍵每次按下只觸發一次。B、C、D 在模擬執行時可用，各自冷卻 2.4 個模擬秒。死神可穿牆，醫護、病患及推床繼續沿走廊移動。射程使用正規化地圖座標。冷卻預設為 5 個模擬秒，揮刀約 800 毫秒，從動畫開始到 60% 時再次驗證距離與病患狀態。畫面上的命中僅表示展示情境已觸發緊急評估。醫護確認危急後才進入正常急救流程。已在途的推床維持目前轉送，緊急評估等送達後在新位置派工。
+
+平面圖下方的「動畫」可選「完整動畫」「跟隨系統」或「減少動畫」，選擇保存在此瀏覽器。Demo 預設完整，其他模式預設跟隨系統。如果 VirtualBox Ubuntu 的 Firefox 回報 `matchMedia("(prefers-reduced-motion: reduce)").matches === true`，直接將 Dashboard 設為「完整動畫」，可在保留作業系統偏好的同時播放人物步行、推床及揮刀。
+
+## Raspberry Pi 4×4 GPIO 控制器 Demo
+
+使用有 40-pin 接頭且提供 `/dev/gpiochip*` 的 Raspberry Pi、Raspberry Pi OS 或支援 GPIO character device 的 Linux。需準備單鍵操作的 4×4 薄膜鍵盤、八條訊號跳線，並保留原緊急按鈴的兩條線。
+
+```bash
+sudo apt install git build-essential pkg-config libgpiod-dev gpiod
+git clone https://github.com/annannyong/EOS-final-proj.git
+cd EOS-final-proj
+git pull --ff-only
+make -C rpi gpio
+gpiodetect
+gpioinfo
+ls -l /dev/gpiochip*
+```
+
+依 `gpioinfo` 核對 chip 和 line offset。表內是預設 BCM 編號對應的實體腳位。不同板型的 chip 編號可能不同，請以實機輸出為準。執行帳號需對所用 GPIO 裝置有讀寫權限。若系統已透過 `gpio` 群組授權裝置，可使用 `sudo usermod -aG gpio "$USER"`，重新登入後確認 `id` 與裝置權限。
+
+| 薄膜鍵盤訊號 | BCM GPIO | 40-pin 實體腳位 |
+| --- | --- | --- |
+| R1 | 5 | 29 |
+| R2 | 6 | 31 |
+| R3 | 13 | 33 |
+| R4 | 19 | 35 |
+| C1 | 12 | 32 |
+| C2 | 16 | 36 |
+| C3 | 20 | 38 |
+| C4 | 21 | 40 |
+| 既有緊急按鈴 | 17 | 11，另一端接 GND，例如 Pin 9 |
+
+```text
+RPi 40-pin 接頭（選列，奇數在左）     4×4 薄膜鍵盤
+ Pin  9  GND     [● ●] Pin 10         GND 只供既有按鈴
+ Pin 11  GPIO17  [● ●] Pin 12         GPIO17 ── 按鈕 ── GND
+ Pin 29  GPIO5   [● ●] Pin 30         GPIO5  ── R1
+ Pin 31  GPIO6   [● ●] Pin 32 GPIO12  GPIO6  ── R2   GPIO12 ── C1
+ Pin 33  GPIO13  [● ●] Pin 34         GPIO13 ── R3
+ Pin 35  GPIO19  [● ●] Pin 36 GPIO16  GPIO19 ── R4   GPIO16 ── C2
+ Pin 37          [● ●] Pin 38 GPIO20                GPIO20 ── C3
+ Pin 39          [● ●] Pin 40 GPIO21                GPIO21 ── C4
+```
+
+不同廠牌的八芯排線順序可能不同。依資料表或用萬用電表測量按鍵導通，辨識 R1～R4 與 C1～C4。上述薄膜鍵盤只有矩陣接點，各線接到對應的 GPIO。GPIO 訊號使用 3.3V 電位，接線表沒有 5V 腳位。先斷電接線。
+
+| 新增核心設定 | 預設與用途 |
+| --- | --- |
+| `ER_DEMO` | 核心與 PC Server 都設為 `1`，啟用控制器；預設關閉 |
+| `ER_KEYPAD_ENABLE` | `0`；設為 `1` 啟用 GPIO 薄膜鍵盤 |
+| `ER_KEYPAD_CHIP` | 沿用 `ER_GPIO_CHIP`，未設定時使用 `/dev/gpiochip0` |
+| `ER_KEYPAD_ROWS` | `5,6,13,19`，依 R1～R4 順序 |
+| `ER_KEYPAD_COLS` | `12,16,20,21`，依 C1～C4 順序 |
+| `ER_KEYPAD_DEBOUNCE_MS` | `30`，單調時鐘去彈跳 |
+| `ER_KEYPAD_REPEAT_DELAY_MS` | `300`，方向鍵首次重複前的實際毫秒數 |
+| `ER_KEYPAD_REPEAT_MS` | `100`，方向鍵重複間隔的實際毫秒數。核心限制每次重複至少間隔 75 毫秒 |
+| `ER_KEYPAD_POLL` | `0`；若該 GPIO 驅動的邊緣事件不可用，可設為 `1` 使用輪詢 |
+| `ER_KEYPAD_EXTERNAL_PULLUPS` | `0`，使用內建上拉。裝置不支援 bias 時，先在每個 C 線加外接 3.3V 上拉電阻，再設為 `1` |
+| `ER_REAPER_COOLDOWN_MS` | `5000` 模擬毫秒，範圍 1000～60000 |
+| `ER_REAPER_ATTACK_MS` | `800` 毫秒，範圍 600～1000。以出招時的倍速換算成模擬時間 |
+
+在兩端使用同一組由 `openssl rand -hex 32` 產生的 TCP 金鑰。將 RPi 的 chip 路徑及 PC 指令中的 RPi 位址換成實機值。
+
+```bash
+# RPi
+read -rsp 'TCP 共用金鑰: ' ER_CORE_KEY; echo
+export ER_CORE_KEY
+ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 \
+  ER_GPIO_CHIP=/dev/gpiochip0 ER_GPIO_LINE=17 ER_GPIO_DEBOUNCE_MS=150 \
+  ER_KEYPAD_ENABLE=1 ER_KEYPAD_CHIP=/dev/gpiochip0 \
+  ER_KEYPAD_ROWS=5,6,13,19 ER_KEYPAD_COLS=12,16,20,21 ./rpi/er-core-gpio
+
+# PC，先依前節安裝 Python 相依套件
+read -rsp 'TCP 共用金鑰: ' ER_CORE_KEY; echo
+export ER_CORE_KEY
+ER_DEMO=1 ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 \
+  .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
+```
+
+手機與 PC 在同一區網，查 PC 的 `hostname -I`，用 `http://<PC區網IP>:3000/patient` 掛號，醫護用 `/staff` 接單。Dashboard 控制面板應顯示「GPIO 邊緣事件」或「GPIO 輪詢」。照上表逐鍵按下並放開，核對亮起的按鍵、來源 `RPi GPIO` 和對應結果。方向鍵另外驗證長按和鬆手。先為 D 準備留觀案件，再測 B、C、D，最後按既有 GPIO17 按鈴核對求助事件。若鍵位錯置，先檢查排線順序。若初始化失敗，檢查權限、chip、offset、重複線路及 GPIO17 衝突，再按需切換輪詢或使用外接上拉。初始化故障時 PC 與虛擬鍵盤仍可操作。GPIO character device 能確認線路已開啟，無法在閒置時判斷薄膜鍵盤是否已插入。
+
+### 控制器與 EOS 技術
+
+- 閒置時各 Row 拉低、Column 上拉。GPIO 下降沿由 Linux 核心提供給 libgpiod，使用者空間的 GPIO 執行緒以 `poll` 等待。這是 Linux GPIO edge event。輪詢備援每約 10 毫秒喚醒一次。掃描時其餘 Row 切為高阻抗，逐列拉低，穩定後取樣。去彈跳和長按由單調時鐘處理。偵測到多鍵時，等全部放開才接受後續按鍵。
+- PC 或虛擬鍵盤經過 FastAPI 院內登入與 Demo 驗證，再透過 TCP Socket 送出。GPIO 執行緒將相同的 Key Event 放入 pthread 事件佇列。Mutex 與 condition variable 管理入列、喚醒及處理完成。C Core 排程執行緒單獨更新病患、死神及資源。Software Timer 依模擬時鐘處理追蹤、命中、冷卻及既有照護計時。
+- 病情惡化由既有 Priority Scheduling 進行評估任務派工。安全搶占和 Resource Management 決定人力、推床及床位使用。FastAPI 透過 WebSocket 廣播 C Core Snapshot。前端以核心時間戳記和 `requestAnimationFrame` 插值，倍速與暫停由核心同步，瀏覽器重整後可從現有狀態接續。控制器統計只衡量課程展示的攻擊、惡化與緊急評估反應時間。
+
+### 完整期末展示
+
+1. 固定 Seed，開始自動模擬並用手機掛號。先觀察三種候診佇列、人力與推床分配。
+2. 按 `1` 召喚，長按方向鍵穿過牆壁，按 `7` 看巡遊，再按方向鍵切回手動。
+3. 按 `3` 選擇尚未進入急救流程的病患，按 `5` 自動跟隨。靠近後按 `A`，看揮刀、命中標記與護理派工。用護理手機接單並評估，確認危急後觀察急救轉送。
+4. 按 `B` 叫救護車，按 `C` 讓多位病患同時求助。查看滿載、資源預留及安全搶占。
+5. 等病患入住留觀床，按 `D` 觀察醫護通知及床旁評估。按 `0` 暫停檢視隊列，再按一次接續。按 `9` 隱藏死神。
 
 ## 展示操作
 
@@ -307,7 +448,7 @@ make -C rpi
 
 留觀驗收包括五張推床並行及資源保護、巡房逾時與替補、複診逾時改派與舊指派失效、延長留觀，以及暫停模擬時由人員確認急救並讓醫師走回支援。
 
-可選的瀏覽器驗收需要先以展示模式啟動兩個程式，並讓 C 使用預設 30 秒接單逾時。請使用獨立展示資料，測試會載入並清除場景。
+可選的瀏覽器驗收需要先以 `ER_DEMO=1` 啟動兩個程式，並讓 C 使用預設 30 秒接單逾時。請使用獨立展示資料，測試會載入並清除場景。
 
 ```bash
 .venv/bin/python -m pip install playwright
@@ -319,13 +460,16 @@ make -C rpi
 .venv/bin/python tests/browser_schedule.py
 .venv/bin/python tests/browser_rescue.py
 .venv/bin/python tests/browser_observation.py
+.venv/bin/python tests/browser_controller.py
 ```
 
 有系統 Chromium 時可設定 `ER_CHROMIUM=/usr/bin/chromium`。可用 `ER_TEST_URL` 指定測試網址，或用 `ER_SCREENSHOT` 指定截圖路徑。新版瀏覽器驗收會檢查人物位置與走廊軌跡、減少動態效果、重整及重連、D04 支援與模擬控制。推床驗收涵蓋取床、接人、兩張推床並行、走廊、切換分頁、床旁等待和歸還。推床停在床旁時也會斷開並重建 WebSocket，確認床位仍保留到手機確認。可用 `ER_TRANSPORT_SCREENSHOT` 儲存床旁等待截圖。混合展示會確認 P07 的手機求助動畫隨模擬暫停與恢復，同時核對 P/S 的各自人數。診間排程驗收涵蓋候診排序、評估後升序、診間釋放、P/S 混合候診和 ER 接診。可設 `ER_SCHEDULE_SCREENSHOT` 保存診間排程畫面。
+
+GPIO 掃描的測試資料涵蓋 16 鍵、去彈跳、按下、放開、方向鍵長按、模糊多鍵，以及注入同一 C Core 事件佇列。控制器的 Chromium 驗收會量測實際插值座標，另確認虛擬鍵盤、兩個 Dashboard、命中及減少動畫模式。
 
 ## 目前限制與實體驗收
 
 - 案件、照護歷史與統計保存在 C 程序記憶體。每位病患保留最近 32 筆照護事件，另有最近 48 位已回收 S 病患的歸檔供其主責醫師查閱。Dashboard 重整或 WebSocket 重連可復原狀態。C Core 重啟會清除記憶體資料。
 - 平面圖沿門口與走道插值，尚未模擬人物碰撞與人流避讓。自助報到區提供手機掛號連結，可直接使用上方列出的區網網址。
 - 一位醫師加一位護理師代表急救或手術。固定 Seed 控制隨機事件，操作時間仍會影響跨案件的先後。
-- 實體 RPi 驗收需確認 GPIO 晶片、line offset、權限及接線。按鈴驗證去彈跳，再用兩支手機完成接單、抵達、關聯及評估，同時核對實體區網重連及執行中推床的保護。
+- 實體 RPi 驗收需確認 GPIO 晶片、line offset、權限及接線。薄膜鍵盤支援單鍵操作，需在實機驗證 GPIO 邊緣、輪詢與按鍵對照。按鈴驗證去彈跳，再用兩支手機完成接單、抵達、關聯及評估，同時核對實體區網重連及執行中推床的保護。

@@ -26,6 +26,7 @@ export const doctorDuty = {
   follow_up: "複診中", returning: "返回", call_paused: "暫停叫號",
 };
 export const careEvent = {
+  demo_deterioration: "展示病情惡化",
   consultation: "一般診療", doctor_handoff: "更換主責醫師", observation_admitted: "留觀入住",
   postoperative_admitted: "術後留觀入住", round_started: "開始巡房", assessment_stable: "確認病況穩定",
   assessment_mild: "輕微異常照護", assessment_review: "需醫師評估", assessment_critical: "確認危急",
@@ -85,7 +86,8 @@ export function stream(view, onUpdate, getRole = () => "", onTransport = () => {
 
   function consume(state) {
     if (state.online && latest?.online && latest.instance === state.instance &&
-        latest.revision > state.revision) return;
+        (latest.revision > state.revision ||
+         (latest.revision === state.revision && latest.clock_ms > state.clock_ms))) return;
     latest = state;
     const indicator = $("#connection");
     indicator.className = `connection ${state.online ? "online" : "offline"}`;
