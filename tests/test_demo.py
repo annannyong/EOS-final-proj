@@ -279,11 +279,68 @@ class DemoTest(unittest.TestCase):
         self.wait_for_dashboard(lambda s: any(m["id"] == "D02" and m["review"]["ready"] for m in s["staff"]))
         self.review("D02", "arrive")
         self.review("D02", "start")
-        self.review("D02", "finish", "adjust")
+        before = self.case_state(first)["observation"]["remaining_ms"]
+        extended = self.review("D02", "finish", "adjust")["observation"]["remaining_ms"]
+        self.assertGreater(before, 30_000)
+        self.assertGreaterEqual(extended, before + 29_500)
         self.wait_for_dashboard(lambda s: s["clinic_schedule"]["rooms"][1]["stage"] == "available")
         self.assertEqual(self.case_state(first)["status"], "bed")
         self.assertEqual(self.staff.state()["care_statistics"]["reviews"], 1)
         self.assertIn("follow_up_finished", [entry["event"] for entry in phone.state("patient")["patient"]["care_history"]])
+
+    def test_unanswered_bedside_review_releases_room_and_is_delegated(self):
+        phone, case = self.prepare_bed()
+        self.transfer(case, "B01", "moving_bed")
+        self.care_scenario("review", case)
+        original = self.doctor_job("D02")["review"]
+        self.assertEqual(original["stage"], "follow_up_pending")
+        self.assertEqual(self.staff.state()["clinic_schedule"]["rooms"][1]["stage"], "call_paused")
+
+        state = self.wait_for_dashboard(lambda s: any(
+            m["id"] != "D02" and m.get("review") and m["review"]["patient_id"] == case["id"] for m in s["staff"]))
+        proxy = next(m for m in state["staff"] if m.get("review") and m["review"]["patient_id"] == case["id"])
+        self.assertEqual(proxy["review"]["id"], original["id"])
+        self.assertNotEqual(proxy["review"]["lease"], original["lease"])
+        self.assertEqual(state["clinic_schedule"]["rooms"][1]["stage"], "available")
+        self.review("D02", "accept", status=409, job=original)
+        self.review(proxy["id"], "accept", job=proxy["review"])
+        patient = phone.state("patient")["patient"]
+        self.assertEqual(patient["primary_doctor_id"], "D02")
+        self.assertIn("follow_up_ack_timeout", [entry["event"] for entry in patient["care_history"]])
+
+    def test_paused_automatic_bedside_review_yields_to_manual_er_request(self):
+        self.resources(er=1)
+        self.configure_care(round_interval=180, observation_min=180, observation_max=180,
+                            abnormal_rate=0, surgery_rate=0)
+        self.addCleanup(self.configure_care)
+        # The initial five cases do not need ER, leaving D04 free after S06's transfer.
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=4)
+        self.simulation("event", event="critical")
+        self.simulation("start")
+        state = self.wait_for_dashboard(lambda s: any(
+            p["code"] == "S06" and p["status"] == "bed" and p["primary_doctor_id"] == "D04" for p in s["patients"]),
+            timeout=28)
+        observed = next(p for p in state["patients"] if p["code"] == "S06")
+        self.simulation("configure", interval=30, speed=1)
+        self.care_scenario("review", observed)
+        self.wait_for_dashboard(lambda s: any(m["id"] == "D04" and m["duty"] == "moving_to_bed" for m in s["staff"]))
+        paused = self.simulation("pause")
+        frozen = self.doctor_job("D04")["movement"]
+        self.assertTrue(frozen["simulated"])
+
+        _, emergency = self.register()
+        self.triage(emergency, 1)
+        returning = self.wait_for_dashboard(lambda s: any(
+            m["id"] == "D04" and m["duty"] == "returning" for m in s["staff"]))
+        motion = next(m["movement"] for m in returning["staff"] if m["id"] == "D04")
+        self.assertFalse(motion["simulated"])
+        self.assertEqual((motion["from"], motion["to"]), (frozen["to"], frozen["from"]))
+        state = self.wait_for_dashboard(lambda s: any(
+            p["id"] == emergency["id"] and p["destination"] == "ER01" for p in s["patients"]))
+        self.assertEqual(state["simulation"]["clock_ms"], paused["clock_ms"])
+        self.assertFalse(state["simulation"]["running"])
+        self.assertEqual(self.case_state(observed)["follow_up"]["stage"], "queued")
+        self.assertEqual(self.case_state(emergency)["level"], 1)
 
     def test_review_can_pause_an_ordinary_consultation_and_resume_it(self):
         self.resources(doctors=1, er=1)

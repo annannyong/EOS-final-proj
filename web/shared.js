@@ -33,6 +33,7 @@ export const careEvent = {
   follow_up_arrived: "醫師抵達病床", follow_up_started: "開始複診", follow_up_finished: "完成複診",
   follow_up_cancelled: "取消複診", consultation_suspended: "暫停診療", consultation_resumed: "恢復診療",
   follow_up_deferred: "優先支援急救或手術，複診重新派工",
+  follow_up_ack_timeout: "複診接單逾時，重新派工",
   call_deferred: "延後叫號", rescue_support: "現場急救支援", rescue_handoff: "急救交接",
   repeat_rescue: "留觀再急救", resuscitation: "急救", surgery: "手術", reassessment: "穩定後重新評估",
   transport_delivered: "轉送交接", observation_extended: "延長留觀", discharge_review: "確認可出院",

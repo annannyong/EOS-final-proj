@@ -27,6 +27,7 @@
 #define TROLLEYS 5
 #define CARE_EVENTS 32
 #define CARE_ARCHIVE 48
+#define REVIEW_DELEGATION_MS 15000
 #define SYMPTOMS 481
 #define OWNER_SIZE 65
 
@@ -56,8 +57,8 @@ struct observation {
 };
 
 struct follow_up {
-    int64_t requested_at, dispatch_at;
-    int doctor, sequence;
+    int64_t requested_at, dispatch_at, retry_at;
+    int doctor, sequence, unresponsive_doctor;
     bool simulated;
 };
 
@@ -111,7 +112,7 @@ struct patient {
     int bed_order;
     int primary_doctor, initial_doctor, rescue_doctor, surgeon;
     enum condition condition;
-    bool postop_pending;
+    bool postop_pending, manual_rescue;
     struct observation observation;
     struct follow_up follow_up;
     struct care_entry care_history[CARE_EVENTS];
@@ -1149,12 +1150,17 @@ static struct task *bell(enum source source)
     return new_task(ON_SITE, WAIT_A, 0, source);
 }
 
-static void require_rescue(struct patient *p)
+static void require_rescue(struct patient *p, bool automated)
 {
-    if (p->status == WAIT_ER || p->status == ER_RESERVED || p->status == MOVING_ER ||
+    if (p->status == WAIT_ER) {
+        if (!automated) p->manual_rescue = true;
+        return;
+    }
+    if (p->status == ER_RESERVED || p->status == MOVING_ER ||
         p->status == ER_ARRIVED || p->status == RESUSCITATING ||
         p->status == WAIT_OR || p->status == OR_RESERVED || p->status == MOVING_OR ||
         p->status == OR_ARRIVED || p->status == OPERATING || in_transport(p)) return;
+    p->manual_rescue = !automated;
     struct rescue_report *report = report_for(p);
     if (report && p->observation.active && report->at[POST_OP]) {
         report->at[RESOLVED] = now;
@@ -1215,7 +1221,7 @@ static void require_rescue(struct patient *p)
     record_event("rescue", "%c%02d 確認需要急救｜等待急救床", case_prefix(p), p->number);
 }
 
-static void triage(struct patient *p, int level, bool bed, bool er)
+static void triage(struct patient *p, int level, bool bed, bool er, bool automated)
 {
     p->level = level;
     p->needs_bed = bed;
@@ -1228,7 +1234,7 @@ static void triage(struct patient *p, int level, bool bed, bool er)
         p->location = WAIT_A;
     }
     record("%c%02d 檢傷更新為第 %d 級", p->simulated ? 'S' : 'P', p->number, level);
-    if (p->needs_er) require_rescue(p);
+    if (p->needs_er) require_rescue(p, automated);
 }
 
 static void reset_demo(const char *preset)
@@ -1540,7 +1546,7 @@ static void finish_observation_check(struct task *task, struct patient *p, enum 
     if (condition == CRITICAL) {
         task->kind = CLINICAL_SUPPORT;
         task->handoff = true;
-        triage(p, 1, true, true);
+        triage(p, 1, true, true, automated);
         return;
     }
     if (condition == REVIEW) request_follow_up(p, automated && p->auto_managed);
@@ -1651,6 +1657,14 @@ static bool doctor_can_review(int doctor)
     return !occupant || occupant->status != CONSULTING;
 }
 
+static bool review_assignment_allowed(const struct patient *p, int doctor)
+{
+    const struct follow_up *review = &p->follow_up;
+    if (review->unresponsive_doctor == doctor && now < review->retry_at) return false;
+    return p->primary_doctor == doctor || review->unresponsive_doctor ||
+           care_time(review->simulated) - review->dispatch_at >= REVIEW_DELEGATION_MS;
+}
+
 static void assign_review(struct patient *p, int doctor)
 {
     int room = doctor_location(doctor);
@@ -1658,7 +1672,7 @@ static void assign_review(struct patient *p, int doctor)
     struct doctor_work job = {
         .duty = REVIEW_ASSIGNED, .patient = p->id, .bed = p->location, .lease = ++next_lease,
         .simulated = p->follow_up.simulated, .home = doctor <= ROOMS ? room : SUPPORT,
-        .due = care_time(p->follow_up.simulated) + 1000
+        .due = care_time(p->follow_up.simulated) + (p->follow_up.simulated ? 1000 : ack_timeout * INT64_C(1000))
     };
     if (occupant && occupant->status == CALLED) {
         *occupancy(room) = 0;
@@ -1696,8 +1710,7 @@ static void dispatch_doctors(void)
                 struct patient *p = patient_by_id(beds[i]);
                 if (!p || !observing(p) || !p->follow_up.requested_at || p->follow_up.doctor ||
                     active_aid(p->id) || active_transfer(p->id)) continue;
-                if (p->primary_doctor != doctor &&
-                    care_time(p->follow_up.simulated) - p->follow_up.dispatch_at < 15000) continue;
+                if (!review_assignment_allowed(p, doctor)) continue;
                 bool own = p->primary_doctor == doctor;
                 bool next_own = next && next->primary_doctor == doctor;
                 if (!next || (own && !next_own) ||
@@ -1713,8 +1726,8 @@ static void dispatch_doctors(void)
             if (!p || !observing(p) || !p->follow_up.requested_at || p->follow_up.doctor || !p->primary_doctor ||
                 p->primary_doctor > ROOMS || (p->follow_up.simulated && !sim.running) || active_aid(p->id)) continue;
             int doctor = p->primary_doctor;
-            if (doctor_jobs[doctor].duty != DOCTOR_IDLE ||
-                care_time(p->follow_up.simulated) - p->follow_up.dispatch_at < 15000) continue;
+            if (doctor_jobs[doctor].duty != DOCTOR_IDLE || !review_assignment_allowed(p, doctor) ||
+                care_time(p->follow_up.simulated) - p->follow_up.dispatch_at < REVIEW_DELEGATION_MS) continue;
             const struct patient *occupant = patient_by_id(rooms[doctor - 1]);
             if (occupant && occupant->status == CONSULTING && care_elapsed(occupant) >= 5000) {
                 assign_review(p, doctor);
@@ -1762,28 +1775,55 @@ static void doctor_resume(int doctor)
     memset(&doctor_movement[doctor], 0, sizeof(doctor_movement[doctor]));
 }
 
+static void doctor_use_wall_clock(int doctor)
+{
+    struct doctor_work *job = &doctor_jobs[doctor];
+    if (!job->simulated) return;
+    int64_t offset = now - sim.clock;
+    job->simulated = false;
+    job->due += offset;
+    if (job->duty == REVIEW_ACTIVE) job->assessment_at += offset;
+    if (doctor_movement[doctor].active) {
+        doctor_movement[doctor].at += offset;
+        doctor_movement[doctor].simulated = false;
+    }
+}
+
 static void prioritize_procedures(void)
 {
     for (enum waiting_kind kind = ER_WAIT; kind <= OR_WAIT; ++kind) {
-        bool pending = false;
+        bool pending = false, manual_pending = false;
         for (int i = 0; i < PATIENTS; ++i) {
             struct patient *p = &patients[i];
             if (p->id && p->status == queue_status[kind] && !active_aid(p->id) && !active_transfer(p->id)) {
                 pending = true;
-                break;
+                if (!p->auto_managed || (kind == ER_WAIT && p->manual_rescue)) {
+                    manual_pending = true;
+                    break;
+                }
             }
         }
         if (!pending) continue;
-        int away = 0;
-        bool available = false;
+        int away = 0, paused_return = 0;
+        bool available = false, returning = false;
         for (int doctor = ROOMS + 1; doctor <= CLINIC_ROOMS; ++doctor) {
             int room = doctor_location(doctor);
             if (!resource_enabled(room) || waiting_kind_for_room(room) != kind || clinic_occupant(room)) continue;
             struct doctor_work *job = &doctor_jobs[doctor];
             if (job->duty == DOCTOR_IDLE) available = true;
-            else if (job->duty != REVIEW_RETURNING && !job->cancel_at_arrival) away = doctor;
+            else if (job->duty == REVIEW_RETURNING || job->cancel_at_arrival) {
+                if (job->simulated && !sim.running) paused_return = doctor;
+                else returning = true;
+            } else if (!job->simulated || sim.running || manual_pending || job->duty == REVIEW_ASSIGNED) {
+                away = doctor;
+            }
         }
-        if (available || !away) continue;
+        if (available || returning) continue;
+        if (manual_pending && paused_return) {
+            doctor_use_wall_clock(paused_return);
+            continue;
+        }
+        if (!away) continue;
         struct doctor_work *job = &doctor_jobs[away];
         struct patient *p = patient_by_id(job->patient);
         if (p && p->follow_up.doctor == away) {
@@ -1791,6 +1831,7 @@ static void prioritize_procedures(void)
             care_record(p, "follow_up_deferred", away);
         }
         ++care_stats.interruptions;
+        if (manual_pending && !sim.running) doctor_use_wall_clock(away);
         if (job->duty == REVIEW_ASSIGNED) doctor_resume(away);
         else if (job->duty == REVIEW_MOVING) job->cancel_at_arrival = true;
         else doctor_return(away);
@@ -1805,6 +1846,7 @@ static void cancel_follow_up(struct patient *p)
     care_record(p, "follow_up_cancelled", doctor);
     if (!doctor) return;
     struct doctor_work *job = &doctor_jobs[doctor];
+    if (p->manual_rescue && !sim.running) doctor_use_wall_clock(doctor);
     if (job->duty == REVIEW_ASSIGNED) doctor_resume(doctor);
     else if (job->duty == REVIEW_MOVING) job->cancel_at_arrival = true;
     else if (job->duty == REVIEW_ARRIVED || job->duty == REVIEW_ACTIVE) doctor_return(doctor);
@@ -1836,7 +1878,7 @@ static void finish_review(int doctor, struct patient *p, const char *outcome)
     care_record(p, "follow_up_finished", doctor);
     doctor_return(doctor);
     if (!strcmp(outcome, "rescue")) {
-        triage(p, 1, true, true);
+        triage(p, 1, true, true, doctor_jobs[doctor].simulated);
         struct task *support = new_task(CLINICAL_SUPPORT, p->location, p->id, STAFF);
         if (support) {
             support->handoff = true;
@@ -1847,8 +1889,9 @@ static void finish_review(int doctor, struct patient *p, const char *outcome)
     }
     p->condition = STABLE;
     if (!strcmp(outcome, "adjust")) {
-        p->observation.due = care_time(p->observation.simulated) +
-            care_settings.round_interval * INT64_C(1000);
+        int64_t current = care_time(p->observation.simulated);
+        if (p->observation.due < current) p->observation.due = current;
+        p->observation.due += care_settings.round_interval * INT64_C(1000);
         care_record(p, "observation_extended", doctor);
     }
     if (!strcmp(outcome, "discharge")) release_bed(p, "主責醫師複診");
@@ -1867,8 +1910,20 @@ static void follow_up_tick(void)
             doctor_return(doctor);
             continue;
         }
-        if (!job->simulated) continue;
         struct patient *p = patient_by_id(job->patient);
+        if (!job->simulated) {
+            if (job->duty == REVIEW_ASSIGNED) {
+                if (p && p->follow_up.doctor == doctor) {
+                    p->follow_up.doctor = 0;
+                    p->follow_up.unresponsive_doctor = doctor;
+                    p->follow_up.retry_at = now + ack_timeout * INT64_C(1000);
+                    care_record(p, "follow_up_ack_timeout", doctor);
+                    record_event("timeout", "D%02d 未接複診｜%c%02d 重新派工", doctor, case_prefix(p), p->number);
+                }
+                doctor_resume(doctor);
+            }
+            continue;
+        }
         if (!p || !observing(p)) continue;
         if (job->duty == REVIEW_ASSIGNED) doctor_go(doctor);
         else if (job->duty == REVIEW_MOVING) doctor_arrive(doctor, p);
@@ -1955,7 +2010,7 @@ static void finish_triage(struct task *task, struct patient *p, int level, bool 
 {
     p->status = TRIAGE;
     if (!automated) staff_takes_patient(p);
-    triage(p, level, bed, er);
+    triage(p, level, bed, er, automated);
     if (level == 1) {
         task->handoff = true;
         care_record(p, "rescue_support", -task->nurse);
@@ -2177,9 +2232,9 @@ static void simulation_tick(void)
                 unsigned severity = random_next() % 40;
                 if (p->needs_er || p->force_er_on_help || severity == 0) {
                     p->force_er_on_help = false;
-                    triage(p, 1, p->needs_bed, true);
+                    triage(p, 1, p->needs_bed, true, true);
                 }
-                else if (p->level > 2 && severity < 7) triage(p, 2, p->needs_bed, false);
+                else if (p->level > 2 && severity < 7) triage(p, 2, p->needs_bed, false, true);
             }
             complete_task(t, true);
         }
@@ -2585,12 +2640,13 @@ static void care_json(struct output *out, const struct patient *p)
     role_json(out, -(responsible && responsible->nurse ? responsible->nurse : p->observation.nurse));
     const struct observation *stay = &p->observation;
     int64_t at = care_time(stay->simulated);
+    int64_t remaining = stay->active && stay->due > at ? stay->due - at : 0;
     append(out, ",\"condition_status\":\"%s\",\"observation\":{\"active\":%s,\"postoperative\":%s,"
-           "\"simulated\":%s,\"elapsed_ms\":%" PRId64 ",\"next_round_in_ms\":%" PRId64
+           "\"simulated\":%s,\"elapsed_ms\":%" PRId64 ",\"remaining_ms\":%" PRId64 ",\"next_round_in_ms\":%" PRId64
            ",\"last_round_at_ms\":%" PRId64 ",\"last_round_ago_ms\":%" PRId64
            ",\"last_round_duration_ms\":%" PRId64 ",\"overdue\":%s,\"round_status\":",
            conditions[p->condition], stay->active ? "true" : "false", stay->postoperative ? "true" : "false",
-           stay->simulated ? "true" : "false", stay->active ? at - stay->since : stay->due - stay->since,
+           stay->simulated ? "true" : "false", stay->active ? at - stay->since : stay->due - stay->since, remaining,
            stay->active ? stay->next_round - at : 0, stay->last_round_at,
            stay->last_round_at ? now - stay->last_round_at : 0, stay->last_round_duration,
            stay->overdue && observing(p) ? "true" : "false");
@@ -3041,7 +3097,7 @@ static void confirm_bed_emergency(struct patient *p, enum source source)
         task->handoff = true;
         task->auto_managed = p->auto_managed;
     }
-    triage(p, 1, true, true);
+    triage(p, 1, true, true, false);
     if (task) p->waiting_support_requested = true;
 }
 
@@ -3391,7 +3447,7 @@ static const char *task_action(char **args, bool er, const char *assessment, str
                 finish_observation_check(task, p, result, false);
             } else {
                 staff_takes_task(task);
-                if (p && level && p->status != DISCHARGED && urgent(task->kind)) triage(p, level, bed, er);
+                if (p && level && p->status != DISCHARGED && urgent(task->kind)) triage(p, level, bed, er, false);
                 complete_task(task, false);
             }
         }
@@ -3414,26 +3470,17 @@ static const char *review_action(char **args, struct output *out)
     if (!observing(p) || active_aid(p->id) || active_transfer(p->id)) return "transition";
     const char *action = args[5], *outcome = args[6];
     if (!strcmp(action, "accept") && job->duty == REVIEW_ASSIGNED) {
-        job->simulated = false;
+        if (!job->simulated && now >= job->due) return "assignment";
+        doctor_use_wall_clock(doctor);
         doctor_go(doctor);
     } else if (!strcmp(action, "takeover") && job->simulated) {
-        int64_t offset = now - sim.clock;
-        job->simulated = false;
-        job->due += offset;
-        job->assessment_at += offset;
-        if (doctor_movement[doctor].active) {
-            doctor_movement[doctor].at += offset;
-            doctor_movement[doctor].simulated = false;
-        }
+        doctor_use_wall_clock(doctor);
+        if (job->duty == REVIEW_ASSIGNED) job->due = now + ack_timeout * INT64_C(1000);
     } else if (!strcmp(action, "arrive") && job->duty == REVIEW_MOVING && care_time(job->simulated) >= job->due) {
-        if (job->simulated) {
-            doctor_movement[doctor].at += now - sim.clock;
-            doctor_movement[doctor].simulated = false;
-            job->simulated = false;
-        }
+        doctor_use_wall_clock(doctor);
         doctor_arrive(doctor, p);
     } else if (!strcmp(action, "start") && job->duty == REVIEW_ARRIVED) {
-        job->simulated = false;
+        doctor_use_wall_clock(doctor);
         doctor_start_review(doctor, p);
     } else if (!strcmp(action, "finish") && job->duty == REVIEW_ACTIVE) {
         if (strcmp(outcome, "continue") && strcmp(outcome, "adjust") &&
@@ -3445,7 +3492,7 @@ static const char *review_action(char **args, struct output *out)
                 (round && round->progress > ASSIGNED && round->progress != SUSPENDED)) return "transition";
             staff_takes_patient(p);
         }
-        job->simulated = false;
+        doctor_use_wall_clock(doctor);
         finish_review(doctor, p, outcome);
     } else return "transition";
     settle();
