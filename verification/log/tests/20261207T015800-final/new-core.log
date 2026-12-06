@@ -1,0 +1,110 @@
+/home/zan/Desktop/EOS-final-proj/.venv/bin/python ['-m', 'unittest', '-v', 'test_keypad', 'test_experiment', 'test_congestion']
+test_matrix_debounce_repeat_ghosting_and_scheduler_queue (test_keypad.KeypadTest.test_matrix_debounce_repeat_ghosting_and_scheduler_queue) ... ok
+test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) ... 
+  test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='original') ... ERROR
+  test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='eat') ... ERROR
+  test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='ect') ... ERROR
+test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) ... ERROR
+test_repeated_reset_while_polling_preserves_phone_session (test_experiment.ExperimentTest.test_repeated_reset_while_polling_preserves_phone_session) ... ERROR
+test_drain_and_scenario_h (test_congestion.CongestionTest.test_drain_and_scenario_h) ... ERROR
+test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) ... 
+  test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) (strategy='fixed-order') ... ERROR
+test_thresholds_and_mock_led (test_congestion.CongestionTest.test_thresholds_and_mock_led) ... ok
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='original')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 31, in test_clock_and_paired_strategies
+    state = client.core("EXPERIMENT", "step", 4)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 51, in core
+    result = json.load(stream)
+             ^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+                 ^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 707, in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TimeoutError: timed out
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='eat')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 20, in test_clock_and_paired_strategies
+    with services(log, experiment=True, strategy=strategy) as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='ect')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 20, in test_clock_and_paired_strategies
+    with services(log, experiment=True, strategy=strategy) as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 39, in test_clock_and_paired_strategies
+    self.assertEqual(assignments["original"][0], "N01")
+                     ~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'original'
+
+======================================================================
+ERROR: test_repeated_reset_while_polling_preserves_phone_session (test_experiment.ExperimentTest.test_repeated_reset_while_polling_preserves_phone_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 44, in test_repeated_reset_while_polling_preserves_phone_session
+    with tempfile.TemporaryFile() as log, services(log) as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_drain_and_scenario_h (test_congestion.CongestionTest.test_drain_and_scenario_h)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_congestion.py", line 54, in test_drain_and_scenario_h
+    with tempfile.TemporaryFile() as log, services(log, led_mode="mock") as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) (strategy='fixed-order')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_congestion.py", line 29, in test_role_aware_real_travel_duration
+    with services(log, experiment=True, strategy=strategy, timing="route", role_aware=True) as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+----------------------------------------------------------------------
+Ran 6 tests in 162.192s
+
+FAILED (errors=7)
+exit=1

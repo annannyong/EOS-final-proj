@@ -1,0 +1,84 @@
+RUN browser_case_view.py
+ER Core listening on 127.0.0.1:39991, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 105, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 52, in main
+    expect(details).to_contain_text(f"緊急任務 #{aid['id']}")
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 14994, in to_contain_text
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 306, in to_contain_text
+    await self._expect_impl(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to contain text '緊急任務 #10'
+Actual value: P07 · 等待檢傷 · 位置 候診區 A
+      
+      N03N06
+      
+      #1 一般帶位 · 待接單 · 32 秒
+        #10 緊急評估 · 待接單 · 4 秒
+        
+      N03 的任務 #1 接單逾時緊急評估 #10 指派給 N06P07｜候診區 A｜緊急評估一般帶位 #1 指派給 N03P07｜候診區 A｜一般帶位 
+Call log:
+  - Expect "to_contain_text" locator("#case-details") with timeout 5000ms
+  - waiting for locator("#case-details")
+    - locator resolved to <section id="case-details" aria-label="人物動態" class="case-details">…</section>
+    - unexpected value "P07 · 等待檢傷 · 位置 候診區 A
+      
+      N03N06
+      
+      #1 一般帶位 · 待接單 · 28 秒
+        #10 緊急評估 · 待接單 · 0 秒
+        
+      緊急評估 #10 指派給 N06P07｜候診區 A｜緊急評估一般帶位 #1 指派給 N03P07｜候診區 A｜一般帶位"
+    - locator resolved to <section id="case-details" aria-label="人物動態" class="case-details">…</section>
+    - unexpected value "P07 · 等待檢傷 · 位置 候診區 A
+      
+      N03N06
+      
+      #1 一般帶位 · 待接單 · 29 秒
+        #10 緊急評估 · 待接單 · 1 秒
+        
+      緊急評估 #10 指派給 N06P07｜候診區 A｜緊急評估一般帶位 #1 指派給 N03P07｜候診區 A｜一般帶位"
+    - locator resolved to <section id="case-details" aria-label="人物動態" class="case-details">…</section>
+    - unexpected value "P07 · 等待檢傷 · 位置 候診區 A
+      
+      N03N06
+      
+      #1 一般帶位 · 待接單 · 31 秒
+        #10 緊急評估 · 待接單 · 3 秒
+        
+      N03 的任務 #1 接單逾時緊急評估 #10 指派給 N06P07｜候診區 A｜緊急評估一般帶位 #1 指派給 N03P07｜候診區 A｜一般帶位"
+    - locator resolved to <section id="case-details" aria-label="人物動態" class="case-details">…</section>
+    - unexpected value "P07 · 等待檢傷 · 位置 候診區 A
+      
+      N03N06
+      
+      #1 一般帶位 · 待接單 · 32 秒
+        #10 緊急評估 · 待接單 · 4 秒
+        
+      N03 的任務 #1 接單逾時緊急評估 #10 指派給 N06P07｜候診區 A｜緊急評估一般帶位 #1 指派給 N03P07｜候診區 A｜一般帶位"
+
+Aria snapshot:
+- region "人物動態":
+  - paragraph:
+    - strong: P07
+    - text: · 等待檢傷 · 位置 候診區 A
+  - button "N03"
+  - button "N06"
+  - list "相關任務時間軸":
+    - listitem: "#1 一般帶位 · 待接單 · 32 秒"
+    - listitem: "#10 緊急評估 · 待接單 · 4 秒"
+  - list "相關事件":
+    - listitem: "N03 的任務 #1 接單逾時"
+    - listitem: "緊急評估 #10 指派給 N06"
+    - listitem: P07｜候診區 A｜緊急評估
+    - listitem: "一般帶位 #1 指派給 N03"
+    - listitem: P07｜候診區 A｜一般帶位
+FAIL browser_case_view.py exit=1

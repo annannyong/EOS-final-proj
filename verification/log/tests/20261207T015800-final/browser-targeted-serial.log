@@ -1,0 +1,13 @@
+RUN browser_care_paths.py
+ER Core listening on 127.0.0.1:57161, ack timeout 30s
+Chromium：暫停後人工接管、急救三方到站、護理師返站與途中改道通過
+PASS browser_care_paths.py exit=0
+RUN browser_priority.py
+ER Core listening on 127.0.0.1:52149, ack timeout 30s
+Chromium：走廊暫放、P1 改道、核心座標、暫停與重連、原車恢復及入住通過
+PASS browser_priority.py exit=0
+RUN browser_simulation.py
+ER Core listening on 127.0.0.1:59403, ack timeout 30s
+Chromium: 走廊路徑、減少動態效果、重整與 WebSocket 重連、病患叫號、D04 支援與模擬控制通過
+PASS browser_simulation.py exit=0
+exit=0

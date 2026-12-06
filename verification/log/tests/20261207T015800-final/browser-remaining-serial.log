@@ -1,0 +1,17 @@
+RUN browser_controller.py
+ER Core listening on 127.0.0.1:49495, ack timeout 30s
+Chromium：16 鍵、虛擬鍵盤、移動中間座標、長按放開、命中同步、暫停及動畫偏好通過
+PASS browser_controller.py exit=0
+RUN browser_demo.py
+ER Core listening on 127.0.0.1:40539, ack timeout 30s
+Chromium: P08 兩段各停留 10 秒、重新整理、提早抵達、實際畫面同步、P06 關聯與 P07 看診完成
+PASS browser_demo.py exit=0
+RUN browser_mixed.py
+ER Core listening on 127.0.0.1:57399, ack timeout 30s
+Chromium: P/S 分開統計，P07 手機求助自動接單與步行，暫停定格，恢復後完成評估
+PASS browser_mixed.py exit=0
+RUN browser_observation.py
+ER Core listening on 127.0.0.1:44769, ack timeout 30s
+Chromium：九位護理師、十張推床、N09 到床巡房、手機主責醫師、D02 複診步行與回診間通過
+PASS browser_observation.py exit=0
+exit=0

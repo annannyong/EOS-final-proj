@@ -24,12 +24,23 @@
     <div class="dashboard-grid">
       <section class="panel map-panel" aria-labelledby="map-title">
         <div class="panel-heading map-heading">
-          <h2 id="map-title">急診平面圖</h2>
+          <h2 id="map-title">急診平面圖</h2><output id="congestion-led" class="pill" aria-live="polite"></output>
           <div class="map-legend" aria-label="人物圖例">
             <span class="legend-doctor">醫師</span><span class="legend-nurse">護理師</span>
             <span class="legend-patient">手機病患</span><span class="legend-simulated">模擬病患</span>
           </div>
         </div>
+        <form id="case-search" class="case-tools">
+          <label>追蹤人物 <input name="person" list="case-people" placeholder="P01、N03、死神" required></label>
+          <datalist id="case-people"></datalist>
+          <button>選取</button>
+          <label>視角 <select id="case-camera">
+            <option value="overview">全院</option><option value="focus">聚焦</option><option value="follow">跟隨</option>
+          </select></label>
+          <button id="case-clear" type="button">取消追蹤</button>
+          <span id="case-status" role="status"></span>
+        </form>
+        <div class="map-frame">
         <div class="map-scroll" tabindex="0" aria-label="可橫向捲動的急診平面圖">
           <div id="floor" class="floor" aria-label="急診樓層配置">
             <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
@@ -52,6 +63,10 @@
             <div id="people" class="people" aria-hidden="true"></div>
           </div>
         </div>
+        <output id="simulation-hud" aria-live="polite"></output>
+        <output id="case-hint" aria-live="polite"></output>
+        </div>
+        <section id="case-details" class="case-details" aria-label="人物動態" hidden></section>
         <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><label class="motion-control">動畫
           <select id="motion-mode">
             <option value="full">完整動畫</option><option value="system">跟隨系統</option>
@@ -60,14 +75,12 @@
         </label><span id="walk-speed"></span></div>
       </section>
       <aside class="activity" aria-label="排程與事件">
-        <section class="panel">
-          <div class="panel-heading"><h2>護理任務</h2><span id="task-count" class="pill">0</span></div>
+        <details class="panel" open><summary>護理任務 <span id="task-count" class="pill">0</span></summary>
           <div id="tasks" class="activity-list"></div>
-        </section>
-        <section class="panel">
-          <div class="panel-heading"><h2>事件紀錄</h2><span id="transport" class="pill">WebSocket 連線中</span></div>
+        </details>
+        <details class="panel" open><summary>事件紀錄 <span id="transport" class="pill">WebSocket 連線中</span></summary>
           <ol id="events" class="event-list"></ol>
-        </section>
+        </details>
       </aside>
     </div>
     <section id="clinic-schedule" class="panel clinic-schedule" aria-labelledby="clinic-title">
@@ -200,25 +213,29 @@
         </form>
       </details>
       <form id="simulation-controls" class="simulation-form" hidden>
+        <details class="simulation-settings" open><summary>Simulation Settings</summary><div class="simulation-form">
         <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
         <label>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>
         <label>到院間隔（秒）<input name="interval" type="number" min="2" max="30" value="8" required></label>
         <label>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
+        <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
+        <label>自動新增病患<select name="auto_arrivals"><option value="true">ON</option><option value="false">OFF・Drain</option></select></label>
+        <div class="buttons form-actions"><button name="action" value="arrivals">套用自動到院</button></div>
+        </div></details>
         <div class="buttons form-actions">
           <button name="action" value="start">開始</button>
           <button name="action" value="pause" class="secondary">暫停</button>
           <button name="action" value="configure" class="secondary">套用間隔／速度</button>
           <button name="action" value="reset" class="secondary">重設模擬場景</button>
         </div>
-        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
-        <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
         <div class="buttons sim-incidents">
           <button name="event" value="ambulance" class="secondary">救護車抵達</button>
           <button name="event" value="surge" class="secondary">同時求助與搶占</button>
           <button name="event" value="timeout" class="secondary">接單逾時</button>
           <button name="event" value="beds" class="secondary">床位壓力</button>
         </div>
-        <div class="buttons sim-incidents">
+        <details class="simulation-settings" open><summary>Demo Scenarios</summary><div class="buttons sim-incidents">
           <button name="event" value="routine" class="secondary">A・正常運作</button>
           <button name="event" value="critical" class="secondary">B・自行到院危急</button>
           <button name="event" value="rescue_preempt" class="secondary">C・手機求助與搶占</button>
@@ -227,14 +244,24 @@
           <button name="event" value="scarce" class="secondary">F・資源不足</button>
           <button name="event" value="protected" class="secondary">G・不可搶占</button>
         </div>
+        <details class="simulation-settings"><summary>H・擁塞與恢復</summary><div class="simulation-form">
+          <label>H 起始人數<input name="h_initial" type="number" min="5" max="30" value="5"></label>
+          <label>H 低負載間隔（秒）<input name="h_interval" type="number" min="2" max="30" value="20"></label>
+          <label>低負載時間（秒）<input name="low_seconds" type="number" min="1" max="300" value="40"></label>
+          <label>突發時間（秒）<input name="burst_seconds" type="number" min="1" max="120" value="12"></label>
+          <label>突發人數<input name="burst_count" type="number" min="1" max="30" value="28"></label>
+          <button name="action" value="congestion">啟動 H・擁塞與恢復</button>
+        </div></details></details>
         <p id="simulation-feedback" role="status" class="simulation-feedback" hidden></p>
       </form>
     </section>
     <div class="monitor-grid">
       <section class="panel monitor" aria-labelledby="resource-title">
+        <details open><summary>資源與績效明細</summary>
         <div class="panel-heading"><h2 id="resource-title">資源與績效</h2><button id="export-metrics" type="button" class="secondary" disabled>匯出 CSV</button></div>
         <div id="resources" class="resource-list"></div>
         <dl id="statistics" class="statistics"></dl>
+      </details>
       </section>
       <section class="panel monitor" aria-labelledby="timeline-title">
         <div class="panel-heading"><h2 id="timeline-title">任務時間軸</h2></div>

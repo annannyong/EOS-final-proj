@@ -1,0 +1,24 @@
+['/home/zan/Desktop/EOS-final-proj/.venv/bin/python', '-m', 'unittest', '-v', 'test_demo.DemoTest.test_automatic_resuscitation_pause_and_speed', 'test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients', 'test_demo.DemoTest.test_controller_deterioration_waits_for_current_transport_handoff', 'test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference', 'test_demo.DemoTest.test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease', 'test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release', 'test_demo.DemoTest.test_keypad_hold_bounds_sources_and_special_events', 'test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently', 'test_demo.DemoTest.test_paused_phone_aid_survives_scene_reset_and_resumes', 'test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out', 'test_demo.DemoTest.test_registered_patient_help_and_duplicate_staff', 'test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell', 'test_demo.DemoTest.test_simulation_seed_and_reset_preserve_mobile_session', 'test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed', 'test_demo.DemoTest.test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack', 'test_demo.DemoTest.test_triage_priority_and_longer_current_wait', 'test_demo.DemoTest.test_waiting_round_can_assess_and_handoff_the_same_trolley']
+test_automatic_resuscitation_pause_and_speed (test_demo.DemoTest.test_automatic_resuscitation_pause_and_speed) ... ok
+test_clinic_forecast_updates_over_websocket_without_pinning_patients (test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients) ... ok
+test_controller_deterioration_waits_for_current_transport_handoff (test_demo.DemoTest.test_controller_deterioration_waits_for_current_transport_handoff) ... ok
+test_emergency_prefers_nearby_returning_nurse_over_station_preference (test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference) ... ok
+test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease (test_demo.DemoTest.test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease) ... ok
+test_full_beds_and_next_patient_allocated_on_release (test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release) ... ok
+test_keypad_hold_bounds_sources_and_special_events (test_demo.DemoTest.test_keypad_hold_bounds_sources_and_special_events) ... ok
+test_nursing_and_consultation_can_complete_independently (test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently) ... ok
+test_paused_phone_aid_survives_scene_reset_and_resumes (test_demo.DemoTest.test_paused_phone_aid_survives_scene_reset_and_resumes) ... ok
+test_preemption_busy_queue_and_first_in_first_out (test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out) ... ok
+test_registered_patient_help_and_duplicate_staff (test_demo.DemoTest.test_registered_patient_help_and_duplicate_staff) ... ok
+test_simulated_competition_preserves_phone_and_bell (test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell) ... ok
+test_simulation_seed_and_reset_preserve_mobile_session (test_demo.DemoTest.test_simulation_seed_and_reset_preserve_mobile_session) ... ok
+test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed (test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed) ... ok
+test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack (test_demo.DemoTest.test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack) ... ok
+test_triage_priority_and_longer_current_wait (test_demo.DemoTest.test_triage_priority_and_longer_current_wait) ... ok
+test_waiting_round_can_assess_and_handoff_the_same_trolley (test_demo.DemoTest.test_waiting_round_can_assess_and_handoff_the_same_trolley) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 164.281s
+
+OK
+exit=0

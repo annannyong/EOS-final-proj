@@ -1,0 +1,20 @@
+test_automatic_resuscitation_pause_and_speed (test_demo.DemoTest.test_automatic_resuscitation_pause_and_speed) ... ok
+test_confirmed_emergency_can_use_the_only_parked_cart (test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart) ... ok
+test_dual_er_beds_and_surgery_through_recovery (test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery) ... ok
+test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease (test_demo.DemoTest.test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease) ... ok
+test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport (test_demo.DemoTest.test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport) ... ok
+test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources) ... ok
+test_paused_phone_aid_survives_scene_reset_and_resumes (test_demo.DemoTest.test_paused_phone_aid_survives_scene_reset_and_resumes) ... ok
+test_reaper_escalates_supine_patient_using_original_cart (test_demo.DemoTest.test_reaper_escalates_supine_patient_using_original_cart) ... ok
+test_rounds_overdue_backup_nurse_and_primary_bedside_review (test_demo.DemoTest.test_rounds_overdue_backup_nurse_and_primary_bedside_review) ... ok
+test_simulation_seed_and_reset_preserve_mobile_session (test_demo.DemoTest.test_simulation_seed_and_reset_preserve_mobile_session) ... ok
+test_surgery_urgency_precedes_entry_time_without_aging (test_demo.DemoTest.test_surgery_urgency_precedes_entry_time_without_aging) ... ok
+test_triage_nurse_and_station_held_until_critical_pickup (test_demo.DemoTest.test_triage_nurse_and_station_held_until_critical_pickup) ... ok
+test_waiting_round_can_assess_and_handoff_the_same_trolley (test_demo.DemoTest.test_waiting_round_can_assess_and_handoff_the_same_trolley) ... ok
+test_matrix_debounce_repeat_ghosting_and_scheduler_queue (test_keypad.KeypadTest.test_matrix_debounce_repeat_ghosting_and_scheduler_queue) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 225.479s
+
+OK
+exit=0

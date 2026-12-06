@@ -6,7 +6,10 @@ import {
 import { createFloor } from "./floor.js";
 import { createController } from "./controller.js";
 
+import { createCaseView } from "./case-view.js";
+
 const floor = createFloor();
+const caseView = createCaseView(floor);
 const controller = createController();
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
@@ -25,6 +28,7 @@ const eventNames = {
   timeout: "逾時", surge: "同時求助", simulation: "模擬", support: "支援", bed_pressure: "床位",
 };
 let lastState;
+let lastArrivalSetting;
 let configKey;
 let agingInterval;
 let pending = false;
@@ -447,6 +451,10 @@ function updateSimulation(state) {
   $("#simulation-status").textContent = !state.online ? "C Core 離線" : !sim.configured ? "尚未建立" :
     `${sim.running ? "執行中" : "已暫停"} · ${sim.spawned} 位到院`;
   if (sim) {
+    if (lastArrivalSetting !== sim.auto_arrivals) {
+      lastArrivalSetting = sim.auto_arrivals;
+      controls.elements.auto_arrivals.value = String(sim.auto_arrivals !== false);
+    }
     const key = `${sim.seed}:${sim.initial}:${sim.interval}:${sim.speed}`;
     if (key !== configKey) {
       configKey = key;
@@ -460,7 +468,7 @@ function updateSimulation(state) {
     }
   }
   for (const button of $$("button", controls)) {
-    const needsScene = button.name === "event" || ["pause", "configure"].includes(button.value);
+    const needsScene = button.name === "event" || ["pause", "configure", "arrivals"].includes(button.value);
     button.disabled = pending || !state.online || (needsScene && !sim?.configured) ||
       (button.value === "start" && Boolean(sim?.running)) || (button.value === "pause" && !sim?.running);
   }
@@ -468,6 +476,13 @@ function updateSimulation(state) {
 
 function render(state) {
   lastState = state;
+  const led = $("#congestion-led");
+  const congestion = state.congestion;
+  led.dataset.state = congestion?.state ?? "";
+  const label = { GREEN: "NORMAL", YELLOW: "BUSY", RED: "OVERLOAD" };
+  const ledText = congestion ? `${congestion.state} · ${label[congestion.state]} · 候診 ${congestion.queue}${
+    congestion.critical_waiting ? ` · ${congestion.critical_waiting} 人等待急救床` : ""}` : "擁塞狀態離線";
+  if (led.textContent !== ledText) led.textContent = ledText;
   controller.update(state);
   updateSimulation(state);
   if (!state.online) {
@@ -476,6 +491,7 @@ function render(state) {
     clinic.textContent = "離線・等待重新同步";
     clinic.classList.add("warn");
     floor.update(state);
+    caseView.update(state);
     return;
   }
   $("#metrics").setAttribute("aria-label", "急診概況");
@@ -489,6 +505,7 @@ function render(state) {
   clinicMarkup(state.clinic_schedule);
   scheduleMarkup(state);
   renderTimeline(state);
+  caseView.update(state);
 }
 
 const feed = stream("dashboard", render, undefined, transport => {
@@ -515,6 +532,10 @@ controls.addEventListener("submit", async event => {
   if (pending || !event.submitter) return;
   const data = Object.fromEntries(new FormData(controls, event.submitter));
   const action = data.event ? "event" : data.action;
+  if (action === "congestion") {
+    data.initial = data.h_initial;
+    data.interval = data.h_interval;
+  }
   pending = true;
   updateSimulation(lastState);
   const feedback = $("#simulation-feedback");

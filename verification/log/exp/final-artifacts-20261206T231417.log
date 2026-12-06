@@ -1,0 +1,11 @@
+exp/results/exp1/20261206T151037Z-pilot-333b0e/analysis-20261206T151417Z-2ee1d6
+exp/results/exp1/20261206T151105Z-formal-f89580/analysis-20261206T151418Z-82bdb5
+exp/results/exp2/20261206T151037Z-pilot-0d0d9e/analysis-20261206T151419Z-bd9bdb
+exp/results/exp2/20261206T151110Z-formal-9d39da/analysis-20261206T151420Z-80531e
+PASS exp/results/exp1/20261206T151037Z-pilot-333b0e (3 cases)
+PASS exp/results/exp1/20261206T151105Z-formal-f89580 (9 cases)
+PASS exp/results/exp2/20261206T151037Z-pilot-0d0d9e (3 cases)
+PASS exp/results/exp2/20261206T151110Z-formal-9d39da (9 cases)
+PASS 24 cases match the final binary
+PASS 4 pilot/formal summaries match the pre-fix summaries byte for byte
+PASS exit=0

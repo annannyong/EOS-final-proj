@@ -1,0 +1,28 @@
+RUN 43-paired-fixed-order
+ER Core listening on 127.0.0.1:36265, ack timeout 30s
+PASS 43-paired-fixed-order
+RUN 43-paired-eat
+ER Core listening on 127.0.0.1:53067, ack timeout 30s
+PASS 43-paired-eat
+RUN 43-paired-ect
+ER Core listening on 127.0.0.1:50625, ack timeout 30s
+PASS 43-paired-ect
+RUN 77-paired-fixed-order
+ER Core listening on 127.0.0.1:33565, ack timeout 30s
+PASS 77-paired-fixed-order
+RUN 77-paired-eat
+ER Core listening on 127.0.0.1:42197, ack timeout 30s
+PASS 77-paired-eat
+RUN 77-paired-ect
+ER Core listening on 127.0.0.1:43233, ack timeout 30s
+PASS 77-paired-ect
+RUN 103-paired-fixed-order
+ER Core listening on 127.0.0.1:53249, ack timeout 30s
+PASS 103-paired-fixed-order
+RUN 103-paired-eat
+ER Core listening on 127.0.0.1:35449, ack timeout 30s
+PASS 103-paired-eat
+RUN 103-paired-ect
+ER Core listening on 127.0.0.1:43825, ack timeout 30s
+PASS 103-paired-ect
+PASS exit=0

@@ -1,0 +1,24 @@
+['/home/zan/Desktop/EOS-final-proj/.venv/bin/python', '-m', 'unittest', '-v', 'test_demo.DemoTest.test_ack_timer_rejects_old_assignment', 'test_demo.DemoTest.test_called_patient_location_and_complete_visit', 'test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart', 'test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment', 'test_demo.DemoTest.test_emergency_suspends_and_resumes_in_progress_round', 'test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release', 'test_demo.DemoTest.test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport', 'test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes', 'test_demo.DemoTest.test_nursing_help_and_repeat_crisis_hold_bed_until_pickup', 'test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow', 'test_demo.DemoTest.test_reaper_escalates_supine_patient_using_original_cart', 'test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it', 'test_demo.DemoTest.test_simulated_site_bell_requires_arrival_before_linking', 'test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions', 'test_demo.DemoTest.test_surgery_urgency_precedes_entry_time_without_aging', 'test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones', 'test_demo.DemoTest.test_twenty_registrations_and_two_triage_walks']
+test_ack_timer_rejects_old_assignment (test_demo.DemoTest.test_ack_timer_rejects_old_assignment) ... ok
+test_called_patient_location_and_complete_visit (test_demo.DemoTest.test_called_patient_location_and_complete_visit) ... ok
+test_confirmed_emergency_can_use_the_only_parked_cart (test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart) ... ok
+test_dashboard_emergency_retains_source_and_needs_assessment (test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment) ... ok
+test_emergency_suspends_and_resumes_in_progress_round (test_demo.DemoTest.test_emergency_suspends_and_resumes_in_progress_round) ... ok
+test_er_strict_priority_uses_entry_time_and_reserves_on_release (test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release) ... ok
+test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport (test_demo.DemoTest.test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport) ... ok
+test_link_loss_refuses_to_confirm_and_resynchronizes (test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes) ... ok
+test_nursing_help_and_repeat_crisis_hold_bed_until_pickup (test_demo.DemoTest.test_nursing_help_and_repeat_crisis_hold_bed_until_pickup) ... ok
+test_phone_and_system_patients_share_automatic_workflow (test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow) ... ok
+test_reaper_escalates_supine_patient_using_original_cart (test_demo.DemoTest.test_reaper_escalates_supine_patient_using_original_cart) ... ok
+test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it) ... ok
+test_simulated_site_bell_requires_arrival_before_linking (test_demo.DemoTest.test_simulated_site_bell_requires_arrival_before_linking) ... ok
+test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions) ... ok
+test_surgery_urgency_precedes_entry_time_without_aging (test_demo.DemoTest.test_surgery_urgency_precedes_entry_time_without_aging) ... ok
+test_triage_lock_and_duplicate_transport_from_two_phones (test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones) ... ok
+test_twenty_registrations_and_two_triage_walks (test_demo.DemoTest.test_twenty_registrations_and_two_triage_walks) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 230.310s
+
+OK
+exit=0

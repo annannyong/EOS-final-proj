@@ -1,0 +1,182 @@
+/home/zan/Desktop/EOS-final-proj/.venv/bin/python ['-m', 'unittest', '-v', 'test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected', 'test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients', 'test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment', 'test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely', 'test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release', 'test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes', 'test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request', 'test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out', 'test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it', 'test_demo.DemoTest.test_simulated_timeout_and_bed_pressure', 'test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed', 'test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones', 'test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated']
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... ERROR
+test_clinic_forecast_updates_over_websocket_without_pinning_patients (test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients) ... ERROR
+test_dashboard_emergency_retains_source_and_needs_assessment (test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment) ... FAIL
+test_empty_trolley_parks_before_rescue_and_reassigns_safely (test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely) ... FAIL
+test_full_beds_and_next_patient_allocated_on_release (test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release) ... FAIL
+test_link_loss_refuses_to_confirm_and_resynchronizes (test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes) ... FAIL
+test_paused_automatic_bedside_review_yields_to_manual_er_request (test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request) ... FAIL
+test_preemption_busy_queue_and_first_in_first_out (test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out) ... FAIL
+test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it) ... FAIL
+test_simulated_timeout_and_bed_pressure (test_demo.DemoTest.test_simulated_timeout_and_bed_pressure) ... ERROR
+test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed (test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed) ... ERROR
+test_triage_lock_and_duplicate_transport_from_two_phones (test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones) ... ERROR
+test_unanswered_bedside_review_releases_room_and_is_delegated (test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated) ... ERROR
+
+======================================================================
+ERROR: test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1301, in test_all_trolleys_in_use_until_return_and_started_work_is_protected
+    self.action(task, "pickup")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 145, in action
+    self.wait_for_dashboard(lambda s: all(t.get(ready) for t in s["tasks"]
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1657, in wait_for_dashboard
+    if test(snapshot):
+       ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 145, in <lambda>
+    self.wait_for_dashboard(lambda s: all(t.get(ready) for t in s["tasks"]
+                                                                ~^^^^^^^^^
+KeyError: 'tasks'
+
+======================================================================
+ERROR: test_clinic_forecast_updates_over_websocket_without_pinning_patients (test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 126, in load
+    self.instance = self.staff.state()["instance"]
+                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'instance'
+
+======================================================================
+ERROR: test_simulated_timeout_and_bed_pressure (test_demo.DemoTest.test_simulated_timeout_and_bed_pressure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 126, in load
+    self.instance = self.staff.state()["instance"]
+                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'instance'
+
+======================================================================
+ERROR: test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed (test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 320, in test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed
+    parked = self.ward_transfer(case, "W01")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 245, in ward_transfer
+    self.wait_for_dashboard(lambda s: any(
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1657, in wait_for_dashboard
+    if test(snapshot):
+       ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 246, in <lambda>
+    t["id"] == task["id"] and t["phase"] == "awaiting_pickup" for t in s["tasks"]))
+                                                                       ~^^^^^^^^^
+KeyError: 'tasks'
+
+======================================================================
+ERROR: test_triage_lock_and_duplicate_transport_from_two_phones (test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 126, in load
+    self.instance = self.staff.state()["instance"]
+                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'instance'
+
+======================================================================
+ERROR: test_unanswered_bedside_review_releases_room_and_is_delegated (test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 720, in test_unanswered_bedside_review_releases_room_and_is_delegated
+    phone, case = self.prepare_bed()
+                  ^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 172, in prepare_bed
+    nurse = next(n["id"] for n in self.staff.state()["staff"] if n["kind"] == "nurse" and n["status"] == "available")
+                                  ~~~~~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'staff'
+
+======================================================================
+FAIL: test_dashboard_emergency_retains_source_and_needs_assessment (test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_empty_trolley_parks_before_rescue_and_reassigns_safely (test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_full_beds_and_next_patient_allocated_on_release (test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_link_loss_refuses_to_confirm_and_resynchronizes (test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_paused_automatic_bedside_review_yields_to_manual_er_request (test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_preemption_busy_queue_and_first_in_first_out (test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1192, in test_preemption_busy_queue_and_first_in_first_out
+    self.load("preempt")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+----------------------------------------------------------------------
+Ran 13 tests in 114.554s
+
+FAILED (failures=7, errors=6)
+exit=1

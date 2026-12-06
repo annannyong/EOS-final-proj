@@ -173,11 +173,15 @@ class Demo(BaseModel):
 
 
 class Simulation(BaseModel):
-    action: Literal["reset", "start", "pause", "configure", "event", "aging"]
+    action: Literal["reset", "start", "pause", "configure", "event", "aging", "arrivals", "congestion"]
     seed: int = Field(default=42, ge=1, le=2147483647)
     initial: int = Field(default=15, ge=5, le=30)
     interval: int = Field(default=8, ge=2, le=30)
     speed: int = Field(default=1, ge=1, le=4)
+    auto_arrivals: bool = True
+    low_seconds: int = Field(default=40, ge=1, le=300)
+    burst_seconds: int = Field(default=12, ge=1, le=120)
+    burst_count: int = Field(default=28, ge=1, le=30)
     aging_interval: int = Field(default=60, ge=1, le=3600)
     event: Literal["ambulance", "surge", "timeout", "beds", "routine", "critical",
                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
@@ -269,6 +273,7 @@ def project(state, view, session, role=None):
         return {**meta, **{key: state[key] for key in fields}, "history": finished,
                 "clinic_schedule": state.get("clinic_schedule"),
                 "controller": state.get("controller") if DEMO else None,
+                "congestion": state.get("congestion"),
                 "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
     if not meta["authenticated"] or role not in ROLES:
         return meta
@@ -466,6 +471,11 @@ async def control_simulation(body: Simulation, request: Request):
     require_staff(request.session)
     if body.action in {"reset", "start"}:
         return await core("SIM", body.action, body.seed, body.initial, body.interval, body.speed)
+    if body.action == "arrivals":
+        return await core("SIM", "arrivals", int(body.auto_arrivals))
+    if body.action == "congestion":
+        return await core("SIM", "congestion", body.seed, body.initial, body.interval,
+                          body.low_seconds, body.burst_seconds, body.burst_count)
     if body.action == "configure":
         return await core("SIM", "configure", body.interval, body.speed)
     if body.action == "aging":

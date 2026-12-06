@@ -1,0 +1,34 @@
+RUN browser_observation.py
+ER Core listening on 127.0.0.1:48293, ack timeout 30s
+Chromium：九位護理師、十張推床、N09 到床巡房、手機主責醫師、D02 複診步行與回診間通過
+PASS browser_observation.py exit=0
+RUN browser_priority.py
+ER Core listening on 127.0.0.1:49323, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 129, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 106, in main
+    assert moving["from_return"] and moving["origin"] == bay["location"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+FAIL browser_priority.py exit=1
+RUN browser_rescue.py
+ER Core listening on 127.0.0.1:44899, ack timeout 30s
+Chromium：手機檢傷、ER／OR 交接、推床實際移動、重整恢復、床旁確認、醫師手機與 CSV 通過
+PASS browser_rescue.py exit=0
+RUN browser_schedule.py
+ER Core listening on 127.0.0.1:34547, ack timeout 30s
+Chromium: 三種候診表、可設定 Aging、危急重新分流、排程與實際叫號一致，窄螢幕版面通過
+PASS browser_schedule.py exit=0
+RUN browser_simulation.py
+ER Core listening on 127.0.0.1:53009, ack timeout 30s
+Chromium: 走廊路徑、減少動態效果、重整與 WebSocket 重連、病患叫號、D04 支援與模擬控制通過
+PASS browser_simulation.py exit=0
+RUN browser_transport.py
+ER Core listening on 127.0.0.1:46357, ack timeout 30s
+Chromium: P07 檢傷、取空床、走廊推床、重整、重連及切換分頁、床旁等待、歸還與兩床並行通過
+PASS browser_transport.py exit=0
+RUN browser_waiting.py
+ER Core listening on 127.0.0.1:45095, ack timeout 30s
+Chromium：留觀病患步行、臥床病患原位等待推床、W01 占用、推床用完、保留原車、移動中重整與重連通過
+PASS browser_waiting.py exit=0

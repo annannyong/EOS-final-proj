@@ -1,0 +1,17 @@
+{
+  "commit": "dfefa4efb8a176f6e90047424497683194667df3",
+  "source_diff_sha256": "07470274794250271bda5e89b624987f4b553367b1f567a49dd52dcf2eb657fb",
+  "core_sha256": "d45a86c989b1fa4095647a207a3824a96b3a8d3a74ad39b8924f38d86554612b",
+  "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "os": "Ubuntu 24.04.3 LTS",
+  "kernel": "6.8.0-90-generic",
+  "python": "3.12.3",
+  "phase": "pilot",
+  "strategies": [
+    "fixed-order"
+  ],
+  "seeds": [
+    31
+  ],
+  "log": "verification/log/exp/exp2-20261206T181046Z-pilot-fda468/runner.log"
+}

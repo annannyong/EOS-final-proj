@@ -1,0 +1,28 @@
+{
+  "initial": 5,
+  "seconds": 240,
+  "pilot_seeds": [
+    31
+  ],
+  "seeds": [
+    43,
+    77,
+    103
+  ],
+  "strategies": [
+    "fixed-order",
+    "eat",
+    "ect"
+  ],
+  "schedules": {
+    "paired": [
+      [
+        4,
+        220,
+        6
+      ]
+    ]
+  },
+  "timing": "route",
+  "role_aware": true
+}

@@ -1,0 +1,6 @@
+WARNING: The directory '/home/zan/.cache/pip' or its parent directory is not owned or is not writable by the current user. The cache has been disabled. Check the permissions and owner of that directory. If executing pip with sudo, you should use sudo's -H flag.
+ERROR: Could not find a version that satisfies the requirement playwright (from versions: none)
+ERROR: No matching distribution found for playwright
+pip exit=1
+/home/zan/Desktop/EOS-final-proj/.venv/bin/python: No module named playwright
+chromium exit=1

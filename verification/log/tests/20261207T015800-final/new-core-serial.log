@@ -1,0 +1,12 @@
+test_drain_and_scenario_h (test_congestion.CongestionTest.test_drain_and_scenario_h) ... ok
+test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) ... ok
+test_thresholds_and_mock_led (test_congestion.CongestionTest.test_thresholds_and_mock_led) ... ok
+test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) ... ok
+test_repeated_reset_while_polling_preserves_phone_session (test_experiment.ExperimentTest.test_repeated_reset_while_polling_preserves_phone_session) ... ok
+test_matrix_debounce_repeat_ghosting_and_scheduler_queue (test_keypad.KeypadTest.test_matrix_debounce_repeat_ghosting_and_scheduler_queue) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 38.699s
+
+OK
+exit=0

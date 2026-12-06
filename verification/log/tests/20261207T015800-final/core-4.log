@@ -1,0 +1,160 @@
+/home/zan/Desktop/EOS-final-proj/.venv/bin/python ['-m', 'unittest', '-v', 'test_demo.DemoTest.test_called_patient_location_and_complete_visit', 'test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment', 'test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference', 'test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release', 'test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait', 'test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently', 'test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow', 'test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working', 'test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell', 'test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions', 'test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits', 'test_demo.DemoTest.test_triage_priority_and_longer_current_wait']
+test_called_patient_location_and_complete_visit (test_demo.DemoTest.test_called_patient_location_and_complete_visit) ... ok
+test_controller_attack_waits_for_hit_and_then_for_medical_assessment (test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment) ... ERROR
+test_emergency_prefers_nearby_returning_nurse_over_station_preference (test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference) ... ERROR
+test_er_strict_priority_uses_entry_time_and_reserves_on_release (test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release) ... FAIL
+test_general_aging_at_120_seconds_and_escalation_preserve_wait (test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait) ... FAIL
+test_nursing_and_consultation_can_complete_independently (test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently) ... FAIL
+test_phone_and_system_patients_share_automatic_workflow (test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow) ... FAIL
+test_reaper_preempts_a_safe_task_when_all_nurses_are_working (test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working) ... ERROR
+test_simulated_competition_preserves_phone_and_bell (test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell) ... FAIL
+test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions) ... FAIL
+test_ten_occupied_trolleys_and_next_patient_waits (test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits) ... ERROR
+test_triage_priority_and_longer_current_wait (test_demo.DemoTest.test_triage_priority_and_longer_current_wait) ... FAIL
+
+======================================================================
+ERROR: test_controller_attack_waits_for_hit_and_then_for_medical_assessment (test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 459, in test_controller_attack_waits_for_hit_and_then_for_medical_assessment
+    self.key("0")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 237, in key
+    "scene": state["scene"], "instance": state["instance"],
+             ~~~~~^^^^^^^^^
+KeyError: 'scene'
+
+======================================================================
+ERROR: test_emergency_prefers_nearby_returning_nurse_over_station_preference (test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 126, in load
+    self.instance = self.staff.state()["instance"]
+                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'instance'
+
+======================================================================
+ERROR: test_reaper_preempts_a_safe_task_when_all_nurses_are_working (test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 126, in load
+    self.instance = self.staff.state()["instance"]
+                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'instance'
+
+======================================================================
+ERROR: test_ten_occupied_trolleys_and_next_patient_waits (test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 356, in test_ten_occupied_trolleys_and_next_patient_waits
+    _, case = self.request_supine()
+              ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 257, in request_supine
+    triage = self.start_triage(case, nurse)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 156, in start_triage
+    snapshot = self.wait_for_dashboard(lambda s: any(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1657, in wait_for_dashboard
+    if test(snapshot):
+       ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 157, in <lambda>
+    t["id"] == task["id"] and t["status"] == "arrived" for t in s["tasks"]))
+                                                                ~^^^^^^^^^
+KeyError: 'tasks'
+
+======================================================================
+FAIL: test_er_strict_priority_uses_entry_time_and_reserves_on_release (test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_general_aging_at_120_seconds_and_escalation_preserve_wait (test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_nursing_and_consultation_can_complete_independently (test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_phone_and_system_patients_share_automatic_workflow (test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_simulated_competition_preserves_phone_and_bell (test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1713, in test_simulated_competition_preserves_phone_and_bell
+    phone, _ = self.register()
+               ^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 131, in register
+    case = patient.send("/api/patient/register", {"symptoms": symptoms, "location": "A"})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/patient/register: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1813, in test_staff_takeover_freezes_auto_work_but_allows_manual_actions
+    self.simulation("start", initial=10, interval=30)
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1651, in simulation
+    return self.staff.send("/api/demo/simulation", {"action": action, **options})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/simulation: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_triage_priority_and_longer_current_wait (test_demo.DemoTest.test_triage_priority_and_longer_current_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+----------------------------------------------------------------------
+Ran 12 tests in 103.861s
+
+FAILED (failures=7, errors=4)
+exit=1

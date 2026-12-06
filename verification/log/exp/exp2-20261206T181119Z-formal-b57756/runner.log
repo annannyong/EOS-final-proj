@@ -1,0 +1,28 @@
+RUN 43-low-fixed-order
+ER Core listening on 127.0.0.1:44019, ack timeout 30s
+PASS 43-low-fixed-order
+RUN 43-high-fixed-order
+ER Core listening on 127.0.0.1:48379, ack timeout 30s
+PASS 43-high-fixed-order
+RUN 43-burst-fixed-order
+ER Core listening on 127.0.0.1:49029, ack timeout 30s
+PASS 43-burst-fixed-order
+RUN 77-low-fixed-order
+ER Core listening on 127.0.0.1:51455, ack timeout 30s
+PASS 77-low-fixed-order
+RUN 77-high-fixed-order
+ER Core listening on 127.0.0.1:33535, ack timeout 30s
+PASS 77-high-fixed-order
+RUN 77-burst-fixed-order
+ER Core listening on 127.0.0.1:38925, ack timeout 30s
+PASS 77-burst-fixed-order
+RUN 103-low-fixed-order
+ER Core listening on 127.0.0.1:33497, ack timeout 30s
+PASS 103-low-fixed-order
+RUN 103-high-fixed-order
+ER Core listening on 127.0.0.1:37491, ack timeout 30s
+PASS 103-high-fixed-order
+RUN 103-burst-fixed-order
+ER Core listening on 127.0.0.1:41827, ack timeout 30s
+PASS 103-burst-fixed-order
+PASS exit=0

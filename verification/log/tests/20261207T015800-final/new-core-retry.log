@@ -1,0 +1,92 @@
+test_drain_and_scenario_h (test_congestion.CongestionTest.test_drain_and_scenario_h) ... ERROR
+test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) ... 
+  test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) (strategy='ect') ... ERROR
+test_thresholds_and_mock_led (test_congestion.CongestionTest.test_thresholds_and_mock_led) ... ok
+test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) ... 
+  test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='original') ... ERROR
+test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) ... ERROR
+test_repeated_reset_while_polling_preserves_phone_session (test_experiment.ExperimentTest.test_repeated_reset_while_polling_preserves_phone_session) ... ERROR
+
+======================================================================
+ERROR: test_drain_and_scenario_h (test_congestion.CongestionTest.test_drain_and_scenario_h)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_congestion.py", line 54, in test_drain_and_scenario_h
+    with tempfile.TemporaryFile() as log, services(log, led_mode="mock") as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_role_aware_real_travel_duration (test_congestion.CongestionTest.test_role_aware_real_travel_duration) (strategy='ect')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_congestion.py", line 36, in test_role_aware_real_travel_duration
+    state = client.core("EXPERIMENT", "step", 4)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 51, in core
+    result = json.load(stream)
+             ^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+                 ^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 707, in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TimeoutError: timed out
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies) (strategy='original')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 20, in test_clock_and_paired_strategies
+    with services(log, experiment=True, strategy=strategy) as client:
+  File "/usr/lib/python3.12/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 88, in services
+    raise RuntimeError("Core and FastAPI did not become ready")
+RuntimeError: Core and FastAPI did not become ready
+
+======================================================================
+ERROR: test_clock_and_paired_strategies (test_experiment.ExperimentTest.test_clock_and_paired_strategies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 39, in test_clock_and_paired_strategies
+    self.assertEqual(assignments["original"][0], "N01")
+                     ~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'original'
+
+======================================================================
+ERROR: test_repeated_reset_while_polling_preserves_phone_session (test_experiment.ExperimentTest.test_repeated_reset_while_polling_preserves_phone_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_experiment.py", line 74, in test_repeated_reset_while_polling_preserves_phone_session
+    client.http("/api/demo/simulation", {"action": "pause"})
+  File "/home/zan/Desktop/EOS-final-proj/exp/common/services.py", line 43, in http
+    with self.opener.open(Request(self.url + path, data, {"Content-Type": "application/json"}),
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 521, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 630, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 559, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 639, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable
+
+----------------------------------------------------------------------
+Ran 5 tests in 133.497s
+
+FAILED (errors=5)
+exit=1

@@ -1,0 +1,10 @@
+RUN 31-paired-original
+ER Core listening on 127.0.0.1:55353, ack timeout 30s
+PASS 31-paired-original
+RUN 31-paired-eat
+ER Core listening on 127.0.0.1:59791, ack timeout 30s
+PASS 31-paired-eat
+RUN 31-paired-ect
+ER Core listening on 127.0.0.1:36111, ack timeout 30s
+PASS 31-paired-ect
+PASS exit=0

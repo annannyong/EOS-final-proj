@@ -1,0 +1,1142 @@
+diff --git a/README.md b/README.md
+index ea85f37..c3aa296 100644
+--- a/README.md
++++ b/README.md
+@@ -536,3 +536,93 @@ GPIO 掃描的測試資料涵蓋 16 鍵、去彈跳、按下、放開、方向
+ - 平面圖沿門口與走道插值。加候區使用分列排列。大量病患同時集中或在走廊交會時仍可能互相遮擋。自助報到區提供手機掛號連結，可直接使用上方列出的區網網址。
+ - 一位醫師加一位護理師代表急救或手術。固定 Seed 控制隨機事件，操作時間仍會影響跨案件的先後。
+ - 實體 RPi 驗收需確認 GPIO 晶片、line offset、權限及接線。薄膜鍵盤支援單鍵操作，需在實機驗證 GPIO 邊緣、輪詢與按鍵對照。按鈴驗證去彈跳，再用兩支手機完成接單、抵達、關聯及評估，同時核對實體區網重連及執行中推床的保護。
++
++## New Features（新增功能）
++
++Dashboard 的平面圖保留人物動畫。可點選人物、載人推床或事件旁的 ID，也可在「追蹤人物」輸入 ID。切換全院、聚焦、跟隨可改變鏡頭。Case View 維持可見，顯示相關任務、資源與搶占事件。暫停、倍速、死神目標與揮刀結果沿用原有操作，狀態和提示顯示在平面圖。Simulation Settings、Demo Scenarios 與詳細資訊可收合。
++
++Simulation Settings 的「自動新增病患」可切換至 OFF 並套用，讓現有病患繼續完成流程。手機掛號、B 鍵救護車及原有事件仍可操作。重新開啟後從下一個正常到院間隔開始。Pause／Resume 保留設定及場景階段；Reset 重新開啟自動到院並清除 H。啟動其他 A～G 情境也會清除 H 的剩餘突發事件。
++
++展開 Demo Scenarios，確認 H 的起始人數、低負載間隔、低負載時間、突發時間與人數，再按「H・擁塞與恢復」。預設先低負載 40 秒，接著在 12 個模擬秒內安排 28 人到院，再回到每 20 個模擬秒一人。H 使用畫面 Seed、現有倍速及目前資源限制。可暫停、Reset 或切換場景停止 H，也可切到 Drain 觀察隊列消化。平面圖的小型 LED 依 C Core 的實際隊列狀態更新。
++
++LED 的隊列數為檢傷、一般、急救、手術與留觀候床的條目總和。預設 0–4 綠、5–9 黃、10 以上紅，危急病患等待已滿載的急救床時立即轉紅。一般升級需維持 3 秒，降級 5 秒。模擬時使用模擬時鐘，暫停時穩定計時凍結，緊急覆蓋仍可立即觸發。可設定 `ER_CONGESTION_YELLOW`、`ER_CONGESTION_RED`、`ER_CONGESTION_UP_MS` 和 `ER_CONGESTION_DOWN_MS`。
++
++C Core 預設沿用 Original 與固定步行時間。新版實驗以相同角色候選規則及路徑時間模型比較 Fixed-order、EAT、ECT。Experiment 2 使用選定策略比較 Low、High、Burst，並保存每次 Run 的 LED 時間線。舊資料仍可直接重繪。 [實驗方法與指令](exp/README.md) · [Ubuntu VM 驗證結果](verification/verification.md)
++
++### PC 啟動與重現
++
++在專案根目錄執行。
++
++```bash
++make -B -C rpi
++.venv/bin/python -m pip install -r server/requirements.txt -r exp/requirements.txt
++ER_DEMO=1 ./rpi/er-core
++```
++
++在另一個終端機執行，並開啟 `http://127.0.0.1:3000/dashboard`。
++
++```bash
++ER_DEMO=1 .venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 3000
++```
++
++```bash
++.venv/bin/python -m unittest discover -s tests -v
++.venv/bin/python -m playwright install chromium
++.venv/bin/python tests/run_browser.py
++.venv/bin/python exp/exp1/run.py --pilot --config exp/exp1/role-aware.json
++.venv/bin/python exp/exp1/run.py --config exp/exp1/role-aware.json
++.venv/bin/python exp/exp2/run.py --pilot --config exp/exp2/role-aware.json
++.venv/bin/python exp/exp2/run.py --config exp/exp2/role-aware.json
++# 改成 Runner 印出的結果目錄
++.venv/bin/python exp/exp1/analyze.py exp/results/exp1/<run-id>
++.venv/bin/python exp/exp2/analyze.py exp/results/exp2/<run-id>
++```
++
++### Raspberry Pi Smoke Test
++
++實體驗證目前為 **NOT RUN**。在 PC 輸入可 SSH 登入的 Pi 帳號與位址，將目前工作目錄的 C 原始碼同步到 Pi 的新目錄。此方式會納入尚未提交的變更。
++
++```bash
++read -r -p 'Pi SSH destination (user@host): ' er_pi
++er_pi_dir="er-command-smoke-$(date +%Y%m%dT%H%M%S)"
++ssh "$er_pi" "mkdir -p ~/$er_pi_dir/rpi"
++tar -C rpi --exclude=er-core --exclude=er-core-gpio -cf - . | ssh "$er_pi" "tar -xf - -C ~/$er_pi_dir/rpi"
++printf 'Pi 工作目錄：~/%s\n' "$er_pi_dir"
++openssl rand -hex 32
++```
++
++在 Pi 切換至上一步印出的目錄，編譯並啟動。兩端以 `read -s` 輸入同一組剛產生的金鑰。開放 TCP 7100 供 PC 存取。
++
++```bash
++sudo apt install build-essential pkg-config
++make -B -C rpi
++read -rs -p 'Core key: ' ER_CORE_KEY; printf '\n'; export ER_CORE_KEY
++ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ./rpi/er-core
++```
++
++在 Pi 另一視窗用 `ss -ltn 'sport = :7100'` 確認監聽。在 PC 專案根目錄啟動 FastAPI，將 Core Host 設為 Pi 的區網 IP。
++
++```bash
++read -r -p 'Pi LAN address: ' ER_CORE_HOST; export ER_CORE_HOST
++read -rs -p 'Core key: ' ER_CORE_KEY; printf '\n'; export ER_CORE_KEY
++ER_DEMO=1 ER_CORE_PORT=7100 .venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 3000
++```
++
++PC 可用 `curl -fsS http://127.0.0.1:3000/api/state/dashboard | .venv/bin/python -c 'import json,sys; s=json.load(sys.stdin); print(s.get("instance")); assert s["online"]'` 確認已讀到 Pi 狀態。開啟 Dashboard 並以展示帳密登入，開始模擬、選取並跟隨一個人物，再用虛擬鍵盤的 B、1、3、5 確認救護車、死神與目標狀態。
++
++### LED GPIO 與獨立測試
++
++需先確認 Pi 型號、gpiochip、三個 line offsets、LED 模組極性、電壓與限流電路。GPIO line offset、BCM 編號與排針位置須按實際設備查核。請使用與既有鍵盤、選配按鈴及其他程式不同的線路。Core 在鍵盤／按鈴之後請求 LED lines，核心會拒絕已占用的輸出。
++
++```bash
++sudo apt install libgpiod-dev gpiod
++make gpio
++gpioinfo
++read -r -p 'LED chip (device path): ' ER_LED_CHIP
++read -r -p 'LED offsets (green,yellow,red): ' ER_LED_LINES
++read -r -p 'Active-low (1=yes, 0=no): ' ER_LED_ACTIVE_LOW
++export ER_LED_CHIP ER_LED_LINES ER_LED_ACTIVE_LOW
++ER_LED_MODE=gpio ./rpi/er-core-gpio --led-test
++```
++
++獨立測試依序亮綠、黃、紅再關閉。完成後可在相同變數下用 `ER_LED_MODE=gpio ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ./rpi/er-core-gpio` 啟動整套 Core。LED 預設停用，PC 可用 `ER_LED_MODE=mock ./rpi/er-core --led-test` 驗證輸出序列。完整接線與實體按鍵、按鈕和 LED 驗收留待硬體整合。
+diff --git a/rpi/Makefile b/rpi/Makefile
+index f2311df..d554dc1 100644
+--- a/rpi/Makefile
++++ b/rpi/Makefile
+@@ -1,8 +1,8 @@
+ CC ?= cc
+ CFLAGS ?= -O2
+ WARNINGS = -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread
+-SOURCES = main.c scheduler.c keypad_filter.c
+-HEADERS = core.h keypad.h
++SOURCES = main.c scheduler.c keypad_filter.c led.c
++HEADERS = core.h keypad.h congestion.h led.h
+ 
+ .PHONY: all gpio clean
+ all: er-core
+diff --git a/rpi/core.h b/rpi/core.h
+index 969665b..30765da 100644
+--- a/rpi/core.h
++++ b/rpi/core.h
+@@ -11,6 +11,7 @@
+ 
+ enum event_type { NETWORK, BELL, DEMO_BELL, TIMER, KEYPAD_INPUT, KEYPAD_STATUS };
+ 
++int core_led_level(void);
+ void core_start(int timeout_seconds, int walk_seconds, bool demo, int attack_cooldown, int attack_duration);
+ void submit_keypad(char key, enum key_action action);
+ void submit_keypad_status(enum keypad_status status);
+diff --git a/rpi/main.c b/rpi/main.c
+index 1309207..7c8864c 100644
+--- a/rpi/main.c
++++ b/rpi/main.c
+@@ -1,5 +1,6 @@
+ #define _POSIX_C_SOURCE 200809L
+ #include "core.h"
++#include "led.h"
+ 
+ #include <errno.h>
+ #include <netdb.h>
+@@ -141,8 +142,10 @@ static void *client_loop(void *argument)
+     return NULL;
+ }
+ 
+-int main(void)
++int main(int argc, char **argv)
+ {
++    if (argc == 2 && !strcmp(argv[1], "--led-test")) return led_test();
++    if (argc != 1) { fputs("Usage: er-core [--led-test]\n", stderr); return EXIT_FAILURE; }
+     const char *host = setting("ER_BIND", "127.0.0.1");
+     const char *port = setting("ER_CORE_PORT", "7100");
+     const char *chip = getenv("ER_GPIO_CHIP");
+@@ -193,6 +196,7 @@ int main(void)
+         submit_keypad_status(KEYPAD_ERROR);
+ #endif
+     }
++    if (led_start()) return EXIT_FAILURE;
+     printf("ER Core listening on %s:%s, ack timeout %ds\n", host, port, timeout);
+     fflush(stdout);
+     while (listener_fd >= 0) {
+diff --git a/rpi/scheduler.c b/rpi/scheduler.c
+index 393d714..bea9f01 100644
+--- a/rpi/scheduler.c
++++ b/rpi/scheduler.c
+@@ -1,5 +1,7 @@
+ #define _POSIX_C_SOURCE 200809L
+ #include "core.h"
++#include "congestion.h"
++#include <stdatomic.h>
+ #include <math.h>
+ 
+ #include <inttypes.h>
+@@ -241,7 +243,9 @@ static int aging_interval = 60;
+ static int64_t queue_clock, last_queue_tick;
+ static uint64_t next_queue_order;
+ static struct {
+-    bool configured, running, force_phone_help;
++    bool configured, running, force_phone_help, drain;
++    int phase, low_seconds, burst_seconds, burst_count, burst_spawned, burst_attempted;
++    int64_t scenario_at;
+     int seed, initial, speed, interval, spawned;
+     uint32_t rng;
+     int64_t clock, last_tick, next_arrival, bed_pressure_until;
+@@ -266,6 +270,17 @@ static struct key_event last_key;
+ static enum keypad_status keypad_status;
+ static uint64_t next_key_event;
+ static bool controller_demo;
++static bool experiment_clock;
++static enum { ORIGINAL, FIXED, EAT, ECT } dispatch_strategy;
++static bool role_aware, route_timing;
++static struct congestion congestion;
++static atomic_int led_level;
++static int queue_size, critical_waiting;
++static int64_t congestion_last, congestion_duration[3];
++static int yellow_threshold = 5, red_threshold = 10, up_ms = 3000, down_ms = 5000;
++static int64_t nurse_busy[NURSES + 1], reserve_routine_ms;
++static unsigned nurse_assignments[NURSES + 1], cross_role;
++static void update_congestion(void);
+ static int attack_cooldown_ms, attack_duration_ms;
+ static void reset_controller(void);
+ static void controller_tick(void);
+@@ -758,8 +773,17 @@ static void free_trolley(struct task *task)
+     corridor_carts[task->trolley - 1].original_task = 0;
+ }
+ 
++static bool primary_nurse(const struct task *task, int nurse)
++{
++    if (task->kind == TRIAGE_WORK) return nurse <= 2;
++    if (task->kind == ROUND || task->kind == WAITING_ROUND) return nurse == 9;
++    return nurse >= 3 && nurse <= 5;
++}
++
+ static void assign(struct task *task, int nurse)
+ {
++    ++nurse_assignments[nurse];
++    if (priority(task) >= 3 && !primary_nurse(task, nurse)) ++cross_role;
+     task->nurse = nurse;
+     task->lease = ++next_lease;
+     task->assigned = now;
+@@ -798,15 +822,63 @@ static const int *nurse_preference(const struct task *task)
+     return nurse_order;
+ }
+ 
++static int routine_eta(int nurse, const struct task *task)
++{
++    const struct patient *p = patient_by_id(task->patient);
++    bool transfer = task->kind == TRANSPORT;
++    int trolley = transfer ? trolley_for_task(task, p) : 0;
++    bool fetch = transfer && !task->return_only && !(p && p->trolley);
++    int origin = fetch ? PARKING : task->location;
++    if (fetch && trolley && corridor_carts[trolley - 1].bay)
++        origin = corridor_carts[trolley - 1].bay;
++    bool bedside = transfer || task->kind == TRIAGE_WORK || task->kind == ROUND || task->kind == WAITING_ROUND;
++    struct route route = nurse_approach(nurse, origin, !bedside, trolley);
++    if (transfer && !fetch)
++        route.points[route.length - 1] = trolley_point(origin);
++    int eta = route_eta(&route);
++    if (dispatch_strategy == EAT) return eta;
++    // Routine downstream phases currently use task-wide durations.
++    if (transfer) {
++        if (task->return_only) return eta + walk_ms;
++        bool returns_cart = task->bed != task->location &&
++            (task->bed >= BED_1 && task->bed < BED_1 + BEDS);
++        if (fetch && route_timing) {
++            struct task leg = *task;
++            leg.nurse = nurse;
++            leg.trolley = trolley;
++            leg.cart_origin = origin == PARKING ? 0 : origin;
++            struct route empty = cart_motion(&leg);
++            eta += route_eta(&empty);
++        } else if (fetch) eta += walk_ms;
++        return eta + (1 + returns_cart) * walk_ms + (route_timing ? 2000 : 0);
++    }
++    if (task->kind == TRIAGE_WORK && p)
++        return (eta > walk_ms ? eta : walk_ms) + (route_timing ? 1600 : 3500);
++    return eta + (task->round_remaining ? task->round_remaining : 3500);
++}
++
+ static int free_nurse(int except, const struct task *task)
+ {
+     const int *order = nurse_preference(task);
++    int rank = task ? priority(task) : 2;
+     int best = 0, fastest = INT_MAX;
++    bool primary = false;
+     for (int i = 0; i < NURSES; ++i) {
+         int nurse = order[i];
+         if (nurse == except || nurse > enabled_nurses || nurse_task(nurse)) continue;
+-        if (!task || priority(task) > 1) return nurse;
+-        int eta = rescue_eta(nurse, NULL, task);
++        if (rank == 2 || (rank >= 3 && dispatch_strategy == ORIGINAL)) return nurse;
++        if (rank >= 3 && role_aware) {
++            bool preferred = primary_nurse(task, nurse);
++            if (primary && !preferred) continue;
++            if (!preferred || dispatch_strategy == FIXED) {
++                if (!best) best = nurse;
++                if (preferred) return nurse;
++                continue;
++            }
++            if (!primary) fastest = INT_MAX;
++            primary = true;
++        }
++        int eta = rank <= 1 ? rescue_eta(nurse, NULL, task) : routine_eta(nurse, task);
+         if (eta < fastest) {
+             fastest = eta;
+             best = nurse;
+@@ -1199,6 +1271,7 @@ static struct task *on_site_support(const struct patient *p)
+ 
+ static bool ready_for_nurse_arrival(const struct task *task)
+ {
++    if (route_timing && priority(task) >= 3 && travel_elapsed(task) < task->approach_ms) return false;
+     return (task->kind != ROUND && task->kind != WAITING_ROUND && task->kind != CLINICAL_SUPPORT &&
+             !task->handoff) || travel_elapsed(task) >= task->approach_ms;
+ }
+@@ -1580,9 +1653,16 @@ static void reset_demo(const char *preset)
+     memset(procedures, 0, sizeof(procedures));
+     memset(support_movement, 0, sizeof(support_movement));
+     memset(&sim, 0, sizeof(sim));
++    congestion = (struct congestion){0};
++    congestion_last = queue_clock;
++    memset(congestion_duration, 0, sizeof(congestion_duration));
++    atomic_store(&led_level, GREEN);
+     memset(&stats, 0, sizeof(stats));
+     memset(reports, 0, sizeof(reports));
+     memset(&usage, 0, sizeof(usage));
++    memset(nurse_busy, 0, sizeof(nurse_busy));
++    memset(nurse_assignments, 0, sizeof(nurse_assignments));
++    reserve_routine_ms = cross_role = 0;
+     ++scene;
+     next_number = 7;
+     phone_registrations = 0;
+@@ -1783,12 +1863,13 @@ static void accept_task(struct task *task, bool automated)
+     task->accepted = now;
+     task->route_simulated = automated;
+     task->route_at = automated ? sim.clock : now;
+-    bool emergency = priority(task) <= 1;
+-    task->approach_ms = emergency ? route_eta(&task->approach) : walk_ms;
++    int rank = priority(task);
++    bool geometric = rank <= 1 || (route_timing && rank >= 3);
++    task->approach_ms = geometric ? route_eta(&task->approach) : walk_ms;
+     task->empty_leg_ms = 0;
+     if (fetch) {
+         struct route path = cart_motion(task);
+-        task->empty_leg_ms = emergency ? route_eta(&path) : walk_ms;
++        task->empty_leg_ms = geometric ? route_eta(&path) : walk_ms;
+     }
+     task->fetch_at = task->route_at + (fetch ? task->approach_ms : 0);
+     task->due = sim.clock + transfer_approach_ms(task) + 1000;
+@@ -2391,7 +2472,7 @@ static void advance_triage(void)
+             p->triage_arrived_at = now;
+             ++revision;
+         }
+-        if (!p->triage_arrived_at || travel_elapsed(task) < walk_ms) continue;
++        if (!p->triage_arrived_at || travel_elapsed(task) < task->approach_ms) continue;
+         arrive_task(task, task->route_simulated);
+         p->triage_started_at = now;
+         task->due = sim.clock + 1600;
+@@ -2524,7 +2605,7 @@ static void finish_returns(void)
+             corridor_carts[task->trolley - 1].original_task = 0;
+             ++revision;
+         }
+-        if (task->return_only && task->progress == EN_ROUTE && travel_elapsed(task) >= walk_ms) {
++        if (task->return_only && task->progress == EN_ROUTE && travel_elapsed(task) >= task->approach_ms) {
+             task->progress = RETURNING;
+             task->return_simulated = task->route_simulated;
+             task->return_at = care_time(task->return_simulated);
+@@ -2574,7 +2655,7 @@ static uint32_t random_next(void)
+     return sim.rng = x;
+ }
+ 
+-static struct patient *spawn_patient(bool ambulance)
++static struct patient *spawn_profile(bool ambulance, int level, bool needs_bed, int delay)
+ {
+     int simulated = 0;
+     for (int i = 0; i < PATIENTS; ++i)
+@@ -2587,12 +2668,12 @@ static struct patient *spawn_patient(bool ambulance)
+     p->simulated = true;
+     p->auto_managed = true;
+     p->ambulance = ambulance;
+-    uint32_t severity = random_next() % 40;
+-    p->level = severity < (ambulance ? 28u : 1u) ? 1 : 2 + (int)(severity % 4);
++    uint32_t severity = level ? 0 : random_next() % 40;
++    p->level = level ? level : severity < (ambulance ? 28u : 1u) ? 1 : 2 + (int)(severity % 4);
+     p->needs_er = p->level == 1;
+     p->previous_care = TRIAGE;
+-    p->needs_bed = ambulance || sim.bed_pressure_until > sim.clock || random_next() % 4 == 0;
+-    p->due = sim.clock + walk_ms + (int)(random_next() % 5) * 500;
++    p->needs_bed = level ? needs_bed : ambulance || sim.bed_pressure_until > sim.clock || random_next() % 4 == 0;
++    p->due = sim.clock + walk_ms + (level ? delay : (int)(random_next() % 5) * 500);
+     move_patient(p, ambulance ? AMBULANCE_BAY : ENTRY, false,
+                  ambulance && p->level == 1 ? TRIAGE_DESK : WAIT_A, false);
+     if (ambulance) record_event("ambulance", "救護車抵達｜S%02d", p->number);
+@@ -2600,6 +2681,11 @@ static struct patient *spawn_patient(bool ambulance)
+     return p;
+ }
+ 
++static struct patient *spawn_patient(bool ambulance)
++{
++    return spawn_profile(ambulance, 0, false, 0);
++}
++
+ static void stress_tasks(enum kind kind, int limit, bool timeout)
+ {
+     for (int i = 0; i < PATIENTS && limit > 0; ++i) {
+@@ -2632,9 +2718,28 @@ static void advance_sim_clock(void)
+ static void simulation_tick(void)
+ {
+     if (!sim.running) return;
+-    if (sim.clock >= sim.next_arrival) {
++    if (sim.phase == 1 && sim.clock >= sim.scenario_at + sim.low_seconds * INT64_C(1000)) {
++        sim.phase = 2;
++        sim.scenario_at += sim.low_seconds * INT64_C(1000);
++        record_event("scenario", "H・突發到院開始");
++    }
++    if (sim.phase == 2) {
++        int64_t elapsed = sim.clock - sim.scenario_at, span = sim.burst_seconds * INT64_C(1000);
++        if (sim.drain) sim.burst_attempted = sim.burst_count;
++        while (sim.burst_attempted < sim.burst_count &&
++               sim.burst_attempted * span / sim.burst_count <= elapsed) {
++            ++sim.burst_attempted;
++            if (spawn_patient(false)) ++sim.burst_spawned;
++        }
++        if (elapsed >= span) {
++            sim.phase = 3;
++            sim.next_arrival = sim.clock + sim.interval * INT64_C(1000);
++            record_event("scenario", "H・突發結束，進入恢復階段");
++        }
++    }
++    if (!experiment_clock && !sim.drain && sim.phase != 2 && sim.clock >= sim.next_arrival) {
+         sim.next_arrival = sim.clock + sim.interval * INT64_C(1000);
+-        if (spawn_patient((sim.spawned + 1) % 6 == 0) && sim.spawned % 9 == 0) {
++        if (spawn_patient((sim.spawned + 1) % 6 == 0) && !sim.phase && sim.spawned % 9 == 0) {
+             record_event("surge", "多位模擬病患同時求助");
+             stress_tasks(AID, 6, false);
+         }
+@@ -2713,8 +2818,12 @@ static void simulation_tick(void)
+         }
+     }
+     settle();
+-    int triage_nurse = next_triage && free_triage() >= 0 ? free_nurse(0, NULL) : 0;
+-    if (triage_nurse) start_triage(next_triage, triage_nurse, true);
++    int station = free_triage();
++    if (next_triage && station >= 0) {
++        const struct task request = {.kind = TRIAGE_WORK, .patient = next_triage->id, .location = station};
++        int nurse = free_nurse(0, &request);
++        if (nurse) start_triage(next_triage, nurse, true);
++    }
+ }
+ 
+ static bool phone_patient(const struct patient *p)
+@@ -2848,6 +2957,10 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
+     for (int i = 1; i <= NURSES; ++i)
+         if (nurse_return[i].motion.simulated) nurse_return[i].motion.at -= sim.clock;
+     memset(&sim, 0, sizeof(sim));
++    congestion = (struct congestion){0};
++    congestion_last = 0;
++    memset(congestion_duration, 0, sizeof(congestion_duration));
++    atomic_store(&led_level, GREEN);
+     reset_controller();
+     stats[1] = (struct statistics){0};
+     for (int i = 0; i < RESCUE_REPORTS; ++i)
+@@ -2863,6 +2976,7 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
+     record_event("simulation", "已重設模擬場景｜Seed %d", seed);
+     for (int i = 0; i < initial; ++i) {
+         struct patient *p = spawn_patient(i % 6 == 5);
++        if (!p) break;
+         p->movement.at = i * 300;
+         p->due += p->movement.at;
+     }
+@@ -2915,11 +3029,12 @@ static void movement_json(struct output *out, const struct movement *movement)
+ static void simulation_json(struct output *out)
+ {
+     append(out, "{\"configured\":%s,\"running\":%s,\"seed\":%d,\"initial\":%d,"
+-           "\"interval\":%d,\"speed\":%d,\"clock_ms\":%" PRId64 ",\"spawned\":%d,\"aging_interval\":%d}",
++           "\"interval\":%d,\"speed\":%d,\"clock_ms\":%" PRId64 ",\"spawned\":%d,\"aging_interval\":%d,"
++           "\"auto_arrivals\":%s,\"phase\":%d,\"burst_spawned\":%d}",
+            sim.configured ? "true" : "false", sim.running ? "true" : "false",
+            sim.configured ? sim.seed : 42, sim.configured ? sim.initial : 15,
+            sim.configured ? sim.interval : 8, sim.configured ? sim.speed : 1, sim.clock, sim.spawned,
+-           aging_interval);
++           aging_interval, sim.drain ? "false" : "true", sim.phase, sim.burst_spawned);
+ }
+ 
+ static const char *clinic_stage(const struct patient *p, int room)
+@@ -3337,7 +3452,13 @@ static void update_usage(void)
+     int limits[RESOURCE_METRICS] = {
+         enabled_nurses, enabled_rooms + enabled_er + 1, enabled_er, 1, enabled_beds, enabled_trolleys
+     };
+-    for (int i = 1; i <= enabled_nurses; ++i) if (nurse_task(i)) ++busy[0];
++    for (int i = 1; i <= enabled_nurses; ++i) {
++        const struct task *task = nurse_task(i);
++        if (!task) continue;
++        ++busy[0];
++        nurse_busy[i] += delta;
++        if (i >= 6 && i <= 8 && priority(task) >= 3) reserve_routine_ms += delta;
++    }
+     for (int i = 0; i < enabled_rooms; ++i) if (rooms[i]) ++busy[1];
+     for (int i = 0; i < enabled_er; ++i) if (procedures[i]) ++busy[2];
+     busy[3] = procedures[ER_BEDS] != 0;
+@@ -3489,13 +3610,55 @@ static void controller_json(struct output *out)
+     append(out, "}");
+ }
+ 
++static void update_congestion(void)
++{
++    queue_size = critical_waiting = 0;
++    for (int i = 0; i < PATIENTS; ++i) {
++        const struct patient *p = &patients[i];
++        if (!p->id) continue;
++        if (p->status == TRIAGE || ((p->status == WAIT_BED || p->status == WAIT_RECOVERY) && p->bed_order))
++            ++queue_size;
++        for (int kind = 0; kind < WAITING_KINDS; ++kind) {
++            if (p->status != queue_status[kind] &&
++                !((p->status == BAY_RESERVED || p->status == MOVING_BAY) && p->waits[kind].active)) continue;
++            ++queue_size;
++            if (kind == ER_WAIT && er_full()) ++critical_waiting;
++        }
++    }
++    int64_t time = sim.configured ? sim.clock : queue_clock;
++    if (time >= congestion_last) congestion_duration[congestion.level] += time - congestion_last;
++    congestion_last = time;
++    enum congestion_level before = congestion.level;
++    congestion_update(&congestion, queue_size, critical_waiting > 0, time,
++                      yellow_threshold, red_threshold, up_ms, down_ms);
++    if (before != congestion.level) record_event("congestion", "%s｜候診 %d｜急救床等待 %d",
++        (const char *[]){"GREEN", "YELLOW", "RED"}[congestion.level], queue_size, critical_waiting);
++    atomic_store(&led_level, congestion.level);
++}
++
++int core_led_level(void)
++{
++    return atomic_load(&led_level);
++}
++
+ static void snapshot(struct output *out)
+ {
++    update_congestion();
+     append(out, "{\"instance\":\"%s\",\"revision\":%d,\"scene\":%d,"
+            "\"clock_ms\":%" PRId64 ",\"walk_ms\":%d,\"simulation\":",
+            instance, revision, scene, now, walk_ms);
+     simulation_json(out);
+-    append(out, ",\"controller\":");
++    const char *const levels[] = {"GREEN", "YELLOW", "RED"};
++    append(out, ",\"congestion\":{\"state\":\"%s\",\"queue\":%d,\"critical_waiting\":%d,"
++           "\"changed_ms\":%" PRId64 ",\"yellow\":%d,\"red\":%d,\"duration_ms\":[%" PRId64 ",%" PRId64 ",%" PRId64 "]},\"nurse_metrics\":{"
++           "\"cross_role\":%u,\"reserve_routine_ms\":%" PRId64 ",\"staff\":[",
++           levels[congestion.level], queue_size, critical_waiting, congestion.changed,
++           yellow_threshold, red_threshold, congestion_duration[0], congestion_duration[1], congestion_duration[2],
++           cross_role, reserve_routine_ms);
++    for (int i = 1; i <= enabled_nurses; ++i)
++        append(out, "%s{\"id\":\"N%02d\",\"busy_ms\":%" PRId64 ",\"assignments\":%u}",
++               i == 1 ? "" : ",", i, nurse_busy[i], nurse_assignments[i]);
++    append(out, "]},\"controller\":");
+     controller_json(out);
+     append(out, ",\"care_settings\":{\"round_interval\":%d,\"round_min\":%d,\"round_max\":%d,"
+            "\"observation_min\":%d,\"observation_max\":%d,\"postoperative_min\":%d,\"postoperative_max\":%d,"
+@@ -3662,8 +3825,8 @@ static void snapshot(struct output *out)
+     append(out, "],\"events\":[");
+     for (int i = 0; i < history_count && i < EVENTS; ++i) {
+         const struct history *event = &history[(history_count - 1 - i) % EVENTS];
+-        append(out, "%s{\"time\":%" PRId64 ",\"kind\":\"%s\",\"message\":",
+-               i ? "," : "", event->time, event->kind);
++        append(out, "%s{\"id\":%d,\"time\":%" PRId64 ",\"kind\":\"%s\",\"message\":",
++               i ? "," : "", history_count - i, event->time, event->kind);
+         json_string(out, event->message);
+         append(out, "}");
+     }
+@@ -3870,7 +4033,41 @@ static const char *simulation_command(char **args, int count)
+         }
+         if (resetting) return NULL;
+     }
++    if (!strcmp(action, "congestion") && count == 8 && !experiment_clock) {
++        int seed = positive(args[2]), initial = positive(args[3]), interval = positive(args[4]);
++        int low = positive(args[5]), burst = positive(args[6]), arrivals = positive(args[7]);
++        if (!seed || initial < 5 || initial > 30 || interval < 2 || interval > 30 ||
++            low < 1 || low > 300 || burst < 1 || burst > 120 || arrivals < 1 || arrivals > 30 ||
++            burst * 4 < arrivals) return "invalid";
++        int capacity = 0;
++        for (int i = 0; i < PATIENTS; ++i)
++            if (!patients[i].id || patients[i].simulated) ++capacity;
++        if (capacity < initial) return "capacity";
++        int speed = sim.configured ? sim.speed : 1;
++        reset_simulation(seed, initial, interval, speed);
++        sim.phase = 1;
++        sim.low_seconds = low;
++        sim.burst_seconds = burst;
++        sim.burst_count = arrivals;
++        sim.running = true;
++        sim.last_tick = now;
++        enroll_phones();
++        record_event("scenario", "H・低負載開始");
++        return NULL;
++    }
+     if (!sim.configured) return "transition";
++    if (!strcmp(action, "arrivals") && count == 3 && !experiment_clock) {
++        if (strcmp(args[2], "0") && strcmp(args[2], "1")) return "invalid";
++        bool drain = *args[2] == '0';
++        if (sim.drain != drain) {
++            sim.drain = drain;
++            sim.next_arrival = sim.clock + sim.interval * INT64_C(1000);
++            // Do not replay the rest of an interrupted burst.
++            if (drain && sim.phase == 2) sim.burst_attempted = sim.burst_count;
++            record_event("simulation", "%s自動新增病患", drain ? "關閉" : "開啟");
++        }
++        return NULL;
++    }
+     if (starting && count == 6) {
+         if (!sim.running) {
+             enroll_phones();
+@@ -3919,6 +4116,10 @@ static const char *simulation_command(char **args, int count)
+         } else {
+             const char *error = load_operations_demo(event);
+             if (error) return error;
++            if (sim.phase) {
++                sim.phase = 0;
++                sim.next_arrival = sim.clock + sim.interval * INT64_C(1000);
++            }
+         }
+         settle();
+     } else return "invalid";
+@@ -4498,7 +4699,11 @@ static void park_for_interruption(struct task *task)
+     task->park_destination = choose_park(task, access, &task->parking_path);
+     task->parking_ms = (int)ceil(route_distance(&task->parking_path) * walk_ms / 100.0);
+     if (task->parking_ms < 250) task->parking_ms = 250;
+-    if (task->progress == RETURNING) task->return_only = true;
++    if (task->progress == RETURNING) {
++        // The patient has been handed off; the interrupted work only moves the empty cart.
++        task->patient = task->patient_number = task->rescue_id = 0;
++        task->return_only = true;
++    }
+     int i = task->trolley - 1;
+     corridor_carts[i].bay = task->park_destination == PARKING ? 0 : task->park_destination;
+     corridor_carts[i].original_task = task->id;
+@@ -4834,6 +5039,43 @@ static const char *handle_key(struct key_event event, const char *owner)
+     return NULL;
+ }
+ 
++static void scheduler_tick(void)
++{
++    check_timeouts();
++    simulation_tick();
++    observation_tick();
++    follow_up_tick();
++    finish_returns();
++    settle();
++    update_congestion();
++}
++
++static const char *experiment_command(char **args, int count, struct output *out)
++{
++    if (!experiment_clock || !sim.running || count < 2) return "transition";
++    if (count == 3 && !strcmp(args[1], "step")) {
++        int ticks = positive(args[2]);
++        if (ticks < 1 || ticks > 4) return "invalid";
++        for (int i = 0; i < ticks; ++i) {
++            now += 250;
++            advance_sim_clock();
++            update_usage();
++            advance_triage();
++            controller_tick();
++            scheduler_tick();
++        }
++    } else if (count == 6 && !strcmp(args[1], "arrival")) {
++        int level = positive(args[2]), delay = positive(args[5]);
++        if (level < 1 || level > 5 || delay > 2000 ||
++            (strcmp(args[3], "0") && strcmp(args[3], "1")) ||
++            (strcmp(args[4], "0") && strcmp(args[4], "1")) ||
++            (!delay && strcmp(args[5], "0"))) return "invalid";
++        if (!spawn_profile(*args[3] == '1', level, *args[4] == '1', delay)) return "capacity";
++    } else return "invalid";
++    snapshot(out);
++    return NULL;
++}
++
+ static const char *command(char *line, struct output *out)
+ {
+     char *args[12] = {0};
+@@ -4989,6 +5231,8 @@ static const char *command(char *line, struct output *out)
+         const char *error = configure_resources(args);
+         if (error) return error;
+         append(out, "{\"ok\":true}");
++    } else if (!strcmp(op, "EXPERIMENT")) {
++        return experiment_command(args, count, out);
+     } else if (!strcmp(op, "SIM")) {
+         const char *error = simulation_command(args, count);
+         if (error) return error;
+@@ -5063,11 +5307,13 @@ static void *schedule(void *unused)
+         pthread_cond_signal(&space);
+         pthread_mutex_unlock(&mutex);
+ 
+-        now = monotonic_ms();
+-        advance_sim_clock();
+-        update_usage();
+-        advance_triage();
+-        controller_tick();
++        if (!experiment_clock || !now) {
++            now = monotonic_ms();
++            advance_sim_clock();
++            update_usage();
++            advance_triage();
++            controller_tick();
++        }
+         if (event->type == NETWORK) {
+             struct output out = { event->reply, REPLY_SIZE };
+             const char *error = command(event->line, &out);
+@@ -5088,13 +5334,8 @@ static void *schedule(void *unused)
+             if (keypad_status == KEYPAD_ERROR && reaper.held_source == KEY_GPIO) reaper.held_key = 0;
+             const char *const labels[] = {"停用", "GPIO 鍵盤已連線｜邊緣事件", "GPIO 鍵盤已連線｜輪詢", "GPIO 鍵盤初始化或讀取失敗"};
+             record_event("gpio", "%s", labels[keypad_status]);
+-        } else {
+-            check_timeouts();
+-            simulation_tick();
+-            observation_tick();
+-            follow_up_tick();
+-            finish_returns();
+-            settle();
++        } else if (!experiment_clock) {
++            scheduler_tick();
+         }
+ 
+         pthread_mutex_lock(&mutex);
+@@ -5105,9 +5346,45 @@ static void *schedule(void *unused)
+     return NULL;
+ }
+ 
++static int congestion_setting(const char *name, int fallback, int maximum)
++{
++    const char *value = getenv(name);
++    if (!value) return fallback;
++    int result = positive(value);
++    if (result > 0 && result <= maximum) return result;
++    fprintf(stderr, "Invalid %s\n", name);
++    exit(EXIT_FAILURE);
++}
++
+ void core_start(int timeout_seconds, int walk_seconds, bool demo, int cooldown, int duration)
+ {
+     controller_demo = demo;
++    const char *experiment = getenv("ER_EXPERIMENT");
++    experiment_clock = demo && experiment && !strcmp(experiment, "1");
++    const char *strategy = getenv("ER_NURSE_STRATEGY");
++    const char *model = getenv("ER_ROUTINE_TIMING");
++    if (model && strcmp(model, "fixed") && strcmp(model, "route")) {
++        fputs("Invalid ER_ROUTINE_TIMING\n", stderr);
++        exit(EXIT_FAILURE);
++    }
++    route_timing = model && !strcmp(model, "route");
++    const char *roles = getenv("ER_ROLE_AWARE");
++    role_aware = roles && !strcmp(roles, "1");
++    yellow_threshold = congestion_setting("ER_CONGESTION_YELLOW", 5, PATIENTS);
++    red_threshold = congestion_setting("ER_CONGESTION_RED", 10, PATIENTS);
++    up_ms = congestion_setting("ER_CONGESTION_UP_MS", 3000, 60000);
++    down_ms = congestion_setting("ER_CONGESTION_DOWN_MS", 5000, 60000);
++    if (yellow_threshold >= red_threshold) {
++        fputs("Congestion yellow threshold must be below red\n", stderr);
++        exit(EXIT_FAILURE);
++    }
++    if (strategy && !strcmp(strategy, "fixed-order")) { dispatch_strategy = FIXED; role_aware = true; }
++    else if (strategy && !strcmp(strategy, "eat")) dispatch_strategy = EAT;
++    else if (strategy && !strcmp(strategy, "ect")) dispatch_strategy = ECT;
++    else if (strategy && strcmp(strategy, "original")) {
++        fputs("Invalid ER_NURSE_STRATEGY (expected original, fixed-order, eat or ect)\n", stderr);
++        exit(EXIT_FAILURE);
++    }
+     attack_cooldown_ms = cooldown;
+     attack_duration_ms = duration;
+     reset_controller();
+diff --git a/server/app.py b/server/app.py
+index d0e2be1..5164e02 100644
+--- a/server/app.py
++++ b/server/app.py
+@@ -173,11 +173,15 @@ class Demo(BaseModel):
+ 
+ 
+ class Simulation(BaseModel):
+-    action: Literal["reset", "start", "pause", "configure", "event", "aging"]
++    action: Literal["reset", "start", "pause", "configure", "event", "aging", "arrivals", "congestion"]
+     seed: int = Field(default=42, ge=1, le=2147483647)
+     initial: int = Field(default=15, ge=5, le=30)
+     interval: int = Field(default=8, ge=2, le=30)
+     speed: int = Field(default=1, ge=1, le=4)
++    auto_arrivals: bool = True
++    low_seconds: int = Field(default=40, ge=1, le=300)
++    burst_seconds: int = Field(default=12, ge=1, le=120)
++    burst_count: int = Field(default=28, ge=1, le=30)
+     aging_interval: int = Field(default=60, ge=1, le=3600)
+     event: Literal["ambulance", "surge", "timeout", "beds", "routine", "critical",
+                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
+@@ -269,6 +273,7 @@ def project(state, view, session, role=None):
+         return {**meta, **{key: state[key] for key in fields}, "history": finished,
+                 "clinic_schedule": state.get("clinic_schedule"),
+                 "controller": state.get("controller") if DEMO else None,
++                "congestion": state.get("congestion"),
+                 "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
+     if not meta["authenticated"] or role not in ROLES:
+         return meta
+@@ -466,6 +471,11 @@ async def control_simulation(body: Simulation, request: Request):
+     require_staff(request.session)
+     if body.action in {"reset", "start"}:
+         return await core("SIM", body.action, body.seed, body.initial, body.interval, body.speed)
++    if body.action == "arrivals":
++        return await core("SIM", "arrivals", int(body.auto_arrivals))
++    if body.action == "congestion":
++        return await core("SIM", "congestion", body.seed, body.initial, body.interval,
++                          body.low_seconds, body.burst_seconds, body.burst_count)
+     if body.action == "configure":
+         return await core("SIM", "configure", body.interval, body.speed)
+     if body.action == "aging":
+diff --git a/web/dashboard.css b/web/dashboard.css
+index 0d3aa81..e6dfd09 100644
+--- a/web/dashboard.css
++++ b/web/dashboard.css
+@@ -441,3 +441,39 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right,
+ }
+ .trolley[data-stage="parked_corridor"] b { color: var(--amber); }
+ .trolley.critical .trolley-body { outline: 2px solid #ef8296; }
++
++.case-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 11px 10px; }
++.case-tools input { width: 11rem; }
++.case-tools label { display: flex; align-items: center; gap: 6px; }
++.case-details { margin: 9px 11px; padding: 9px; border: 1px solid #526b83; border-radius: 8px; }
++.case-details p, .case-details ul { margin: 5px 0; }
++.case-links { display: flex; flex-wrap: wrap; gap: 5px; }
++.case-link { padding: 2px 6px; }
++.map-frame { position: relative; }
++.map-scroll.case-zoom { overflow: hidden; }
++.floor { transform-origin: 0 0; }
++[data-case-actor]:not([data-case-actor=""]) { pointer-events: auto; cursor: pointer; }
++.actor.case-dim, .grim-reaper.case-dim, [data-trolley].case-dim { opacity: .35; }
++.case-highlight { outline: 2px solid #83f6ff; outline-offset: 2px; }
++#simulation-hud, #case-hint {
++  position: absolute; z-index: 6; pointer-events: none; color: #eefaff; background: #14273aee;
++  border: 1px solid #65839c; border-radius: 8px; padding: 6px 10px; opacity: 0;
++  transition: opacity .25s;
++}
++#simulation-hud { top: 8px; right: 22px; font-weight: 700; }
++#case-hint { bottom: 8px; left: 22px; max-width: calc(100% - 44px); }
++#simulation-hud.active, #case-hint.active { opacity: 1; }
++.reaper-target { outline: 1px dashed #e4b4ff; outline-offset: 4px; }
++@media (prefers-reduced-motion: reduce) {
++  #simulation-hud, #case-hint { transition: none; }
++}
++
++#congestion-led[data-state="GREEN"] { color: #86f1ad; }
++#congestion-led[data-state="YELLOW"] { color: #ffd578; }
++#congestion-led[data-state="RED"] { color: #ffaaa6; }
++.simulation-settings { grid-column: 1 / -1; min-width: 0; }
++.simulation-settings summary, .activity summary, .monitor-grid summary {
++  cursor: pointer;
++  padding: .5rem .75rem;
++}
++.simulation-settings { flex-basis: 100%; }
+diff --git a/web/dashboard.html b/web/dashboard.html
+index 31b70de..d9f93eb 100644
+--- a/web/dashboard.html
++++ b/web/dashboard.html
+@@ -24,12 +24,23 @@
+     <div class="dashboard-grid">
+       <section class="panel map-panel" aria-labelledby="map-title">
+         <div class="panel-heading map-heading">
+-          <h2 id="map-title">急診平面圖</h2>
++          <h2 id="map-title">急診平面圖</h2><output id="congestion-led" class="pill" aria-live="polite"></output>
+           <div class="map-legend" aria-label="人物圖例">
+             <span class="legend-doctor">醫師</span><span class="legend-nurse">護理師</span>
+             <span class="legend-patient">手機病患</span><span class="legend-simulated">模擬病患</span>
+           </div>
+         </div>
++        <form id="case-search" class="case-tools">
++          <label>追蹤人物 <input name="person" list="case-people" placeholder="P01、N03、死神" required></label>
++          <datalist id="case-people"></datalist>
++          <button>選取</button>
++          <label>視角 <select id="case-camera">
++            <option value="overview">全院</option><option value="focus">聚焦</option><option value="follow">跟隨</option>
++          </select></label>
++          <button id="case-clear" type="button">取消追蹤</button>
++          <span id="case-status" role="status"></span>
++        </form>
++        <div class="map-frame">
+         <div class="map-scroll" tabindex="0" aria-label="可橫向捲動的急診平面圖">
+           <div id="floor" class="floor" aria-label="急診樓層配置">
+             <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
+@@ -52,6 +63,10 @@
+             <div id="people" class="people" aria-hidden="true"></div>
+           </div>
+         </div>
++        <output id="simulation-hud" aria-live="polite"></output>
++        <output id="case-hint" aria-live="polite"></output>
++        </div>
++        <section id="case-details" class="case-details" aria-label="人物動態" hidden></section>
+         <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><label class="motion-control">動畫
+           <select id="motion-mode">
+             <option value="full">完整動畫</option><option value="system">跟隨系統</option>
+@@ -60,14 +75,12 @@
+         </label><span id="walk-speed"></span></div>
+       </section>
+       <aside class="activity" aria-label="排程與事件">
+-        <section class="panel">
+-          <div class="panel-heading"><h2>護理任務</h2><span id="task-count" class="pill">0</span></div>
++        <details class="panel" open><summary>護理任務 <span id="task-count" class="pill">0</span></summary>
+           <div id="tasks" class="activity-list"></div>
+-        </section>
+-        <section class="panel">
+-          <div class="panel-heading"><h2>事件紀錄</h2><span id="transport" class="pill">WebSocket 連線中</span></div>
++        </details>
++        <details class="panel" open><summary>事件紀錄 <span id="transport" class="pill">WebSocket 連線中</span></summary>
+           <ol id="events" class="event-list"></ol>
+-        </section>
++        </details>
+       </aside>
+     </div>
+     <section id="clinic-schedule" class="panel clinic-schedule" aria-labelledby="clinic-title">
+@@ -200,25 +213,29 @@
+         </form>
+       </details>
+       <form id="simulation-controls" class="simulation-form" hidden>
++        <details class="simulation-settings" open><summary>Simulation Settings</summary><div class="simulation-form">
+         <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
+         <label>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>
+         <label>到院間隔（秒）<input name="interval" type="number" min="2" max="30" value="8" required></label>
+         <label>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
++        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
++        <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
++        <label>自動新增病患<select name="auto_arrivals"><option value="true">ON</option><option value="false">OFF・Drain</option></select></label>
++        <div class="buttons form-actions"><button name="action" value="arrivals">套用自動到院</button></div>
++        </div></details>
+         <div class="buttons form-actions">
+           <button name="action" value="start">開始</button>
+           <button name="action" value="pause" class="secondary">暫停</button>
+           <button name="action" value="configure" class="secondary">套用間隔／速度</button>
+           <button name="action" value="reset" class="secondary">重設模擬場景</button>
+         </div>
+-        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
+-        <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
+         <div class="buttons sim-incidents">
+           <button name="event" value="ambulance" class="secondary">救護車抵達</button>
+           <button name="event" value="surge" class="secondary">同時求助與搶占</button>
+           <button name="event" value="timeout" class="secondary">接單逾時</button>
+           <button name="event" value="beds" class="secondary">床位壓力</button>
+         </div>
+-        <div class="buttons sim-incidents">
++        <details class="simulation-settings" open><summary>Demo Scenarios</summary><div class="buttons sim-incidents">
+           <button name="event" value="routine" class="secondary">A・正常運作</button>
+           <button name="event" value="critical" class="secondary">B・自行到院危急</button>
+           <button name="event" value="rescue_preempt" class="secondary">C・手機求助與搶占</button>
+@@ -227,14 +244,24 @@
+           <button name="event" value="scarce" class="secondary">F・資源不足</button>
+           <button name="event" value="protected" class="secondary">G・不可搶占</button>
+         </div>
++        <details class="simulation-settings"><summary>H・擁塞與恢復</summary><div class="simulation-form">
++          <label>H 起始人數<input name="h_initial" type="number" min="5" max="30" value="5"></label>
++          <label>H 低負載間隔（秒）<input name="h_interval" type="number" min="2" max="30" value="20"></label>
++          <label>低負載時間（秒）<input name="low_seconds" type="number" min="1" max="300" value="40"></label>
++          <label>突發時間（秒）<input name="burst_seconds" type="number" min="1" max="120" value="12"></label>
++          <label>突發人數<input name="burst_count" type="number" min="1" max="30" value="28"></label>
++          <button name="action" value="congestion">啟動 H・擁塞與恢復</button>
++        </div></details></details>
+         <p id="simulation-feedback" role="status" class="simulation-feedback" hidden></p>
+       </form>
+     </section>
+     <div class="monitor-grid">
+       <section class="panel monitor" aria-labelledby="resource-title">
++        <details open><summary>資源與績效明細</summary>
+         <div class="panel-heading"><h2 id="resource-title">資源與績效</h2><button id="export-metrics" type="button" class="secondary" disabled>匯出 CSV</button></div>
+         <div id="resources" class="resource-list"></div>
+         <dl id="statistics" class="statistics"></dl>
++      </details>
+       </section>
+       <section class="panel monitor" aria-labelledby="timeline-title">
+         <div class="panel-heading"><h2 id="timeline-title">任務時間軸</h2></div>
+diff --git a/web/dashboard.js b/web/dashboard.js
+index 91461f1..3509ac8 100644
+--- a/web/dashboard.js
++++ b/web/dashboard.js
+@@ -6,7 +6,10 @@ import {
+ import { createFloor } from "./floor.js";
+ import { createController } from "./controller.js";
+ 
++import { createCaseView } from "./case-view.js";
++
+ const floor = createFloor();
++const caseView = createCaseView(floor);
+ const controller = createController();
+ const login = $("#simulation-login");
+ const controls = $("#simulation-controls");
+@@ -25,6 +28,7 @@ const eventNames = {
+   timeout: "逾時", surge: "同時求助", simulation: "模擬", support: "支援", bed_pressure: "床位",
+ };
+ let lastState;
++let lastArrivalSetting;
+ let configKey;
+ let agingInterval;
+ let pending = false;
+@@ -447,6 +451,10 @@ function updateSimulation(state) {
+   $("#simulation-status").textContent = !state.online ? "C Core 離線" : !sim.configured ? "尚未建立" :
+     `${sim.running ? "執行中" : "已暫停"} · ${sim.spawned} 位到院`;
+   if (sim) {
++    if (lastArrivalSetting !== sim.auto_arrivals) {
++      lastArrivalSetting = sim.auto_arrivals;
++      controls.elements.auto_arrivals.value = String(sim.auto_arrivals !== false);
++    }
+     const key = `${sim.seed}:${sim.initial}:${sim.interval}:${sim.speed}`;
+     if (key !== configKey) {
+       configKey = key;
+@@ -460,7 +468,7 @@ function updateSimulation(state) {
+     }
+   }
+   for (const button of $$("button", controls)) {
+-    const needsScene = button.name === "event" || ["pause", "configure"].includes(button.value);
++    const needsScene = button.name === "event" || ["pause", "configure", "arrivals"].includes(button.value);
+     button.disabled = pending || !state.online || (needsScene && !sim?.configured) ||
+       (button.value === "start" && Boolean(sim?.running)) || (button.value === "pause" && !sim?.running);
+   }
+@@ -468,6 +476,13 @@ function updateSimulation(state) {
+ 
+ function render(state) {
+   lastState = state;
++  const led = $("#congestion-led");
++  const congestion = state.congestion;
++  led.dataset.state = congestion?.state ?? "";
++  const label = { GREEN: "NORMAL", YELLOW: "BUSY", RED: "OVERLOAD" };
++  const ledText = congestion ? `${congestion.state} · ${label[congestion.state]} · 候診 ${congestion.queue}${
++    congestion.critical_waiting ? ` · ${congestion.critical_waiting} 人等待急救床` : ""}` : "擁塞狀態離線";
++  if (led.textContent !== ledText) led.textContent = ledText;
+   controller.update(state);
+   updateSimulation(state);
+   if (!state.online) {
+@@ -476,6 +491,7 @@ function render(state) {
+     clinic.textContent = "離線・等待重新同步";
+     clinic.classList.add("warn");
+     floor.update(state);
++    caseView.update(state);
+     return;
+   }
+   $("#metrics").setAttribute("aria-label", "急診概況");
+@@ -489,6 +505,7 @@ function render(state) {
+   clinicMarkup(state.clinic_schedule);
+   scheduleMarkup(state);
+   renderTimeline(state);
++  caseView.update(state);
+ }
+ 
+ const feed = stream("dashboard", render, undefined, transport => {
+@@ -515,6 +532,10 @@ controls.addEventListener("submit", async event => {
+   if (pending || !event.submitter) return;
+   const data = Object.fromEntries(new FormData(controls, event.submitter));
+   const action = data.event ? "event" : data.action;
++  if (action === "congestion") {
++    data.initial = data.h_initial;
++    data.interval = data.h_interval;
++  }
+   pending = true;
+   updateSimulation(lastState);
+   const feedback = $("#simulation-feedback");
+diff --git a/web/floor.js b/web/floor.js
+index c056328..20dbaec 100644
+--- a/web/floor.js
++++ b/web/floor.js
+@@ -152,6 +152,12 @@ export function createFloor() {
+   const motionMode = () => motionChoice ?? (state?.demo ? "full" : "system");
+   const reduceMotion = () => motionMode() === "reduced" || (motionMode() === "system" && systemMotion.matches);
+   const people = $("#people");
++  const viewport = floor.parentElement;
++  let selection = "";
++  let related = new Set();
++  let mode = "overview";
++  let aim;
++  let camera = { x: 0, y: 0, scale: 1 };
+   const ambulance = $("#ambulance-bay");
+   let state;
+   let received;
+@@ -170,6 +176,7 @@ export function createFloor() {
+   let featuredNurse = "N03";
+   const reaper = document.createElement("div");
+   reaper.className = "grim-reaper";
++  reaper.dataset.caseActor = "死神";
+   reaper.hidden = true;
+   reaper.innerHTML = `
+     <svg viewBox="0 0 82 72" aria-hidden="true">
+@@ -218,6 +225,7 @@ export function createFloor() {
+     const element = document.createElement("div");
+     element.className = `actor ${type}${simulated ? " simulated" : ""}`;
+     element.dataset[type] = id;
++    element.dataset.caseActor = id;
+     element.innerHTML = '<b></b><i><em></em></i>';
+     element.firstChild.textContent = id;
+     people.append(element);
+@@ -508,6 +516,56 @@ export function createFloor() {
+     return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until || arriving);
+   }
+ 
++  function casePosition(id) {
++    const target = id === "死神" ? reaper : riding.has(id) ?
++      [...carts.values()].find(cart => cart.dataset.rider === id && !cart.hidden) : actors.get(id)?.element;
++    if (!target || target.hidden) return null;
++    return [parseFloat(target.style.left), parseFloat(target.style.top)];
++  }
++
++  function drawCamera() {
++    if (mode === "overview" && camera.scale === 1 && !floor.style.transform) return false;
++    if (mode !== "overview" && (!aim || mode === "follow")) aim = casePosition(selection) || aim;
++    const scale = aim ? 1.65 : 1;
++    let x = 0, y = 0;
++    if (aim) {
++      const width = floor.offsetWidth, height = floor.offsetHeight, visibleWidth = viewport.clientWidth;
++      x = Math.min(0, Math.max(visibleWidth - width * scale, visibleWidth / 2 - width * scale * aim[0] / 100));
++      y = Math.min(0, Math.max(height * (1 - scale), height / 2 - height * scale * aim[1] / 100));
++    }
++    let changing = false;
++    for (const [key, end] of Object.entries({ x, y, scale })) {
++      if (reduceMotion() || Math.abs(camera[key] - end) < .01) camera[key] = end;
++      else {
++        camera[key] += (end - camera[key]) * .18;
++        changing = true;
++      }
++    }
++    floor.style.transform = changing || aim ?
++      `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` : "";
++    return changing;
++  }
++
++  function setCase(person, links, view) {
++    const viewChanged = selection !== person || mode !== view;
++    if (!viewChanged && related.size === links.size && [...links].every(id => related.has(id))) return;
++    if (viewChanged) {
++      aim = null;
++      if (view !== "overview") viewport.scrollLeft = 0;
++    }
++    selection = person;
++    related = links;
++    mode = view;
++    viewport.classList.toggle("case-zoom", mode !== "overview");
++    draw();
++  }
++
++  function mark(element, id, resource) {
++    const relevant = related.has(id) || related.has(resource);
++    element.classList.toggle("case-highlight", Boolean(selection && relevant));
++    element.classList.toggle("case-dim", Boolean(selection && !relevant));
++  }
++
+   function draw(time = performance.now()) {
+     cancelAnimationFrame(frame);
+     if (!state) return;
+@@ -559,7 +617,14 @@ export function createFloor() {
+       cart.classList.toggle("reaper-hit", Boolean(id && id === hit));
+       cart.classList.toggle("reaper-target", Boolean(id && id === selected));
+     }
+-    if (online && (drawAgain || [...actors.values()].some(actor => actor.moving)))
++    for (const actor of actors.values()) mark(actor.element, actor.id);
++    for (const cart of carts.values()) {
++      cart.dataset.caseActor = cart.dataset.rider || "";
++      mark(cart, cart.dataset.rider, cart.dataset.trolley);
++    }
++    mark(reaper, "死神");
++    const movingCamera = drawCamera();
++    if (movingCamera || (online && (drawAgain || [...actors.values()].some(actor => actor.moving))))
+       frame = requestAnimationFrame(draw);
+   }
+ 
+@@ -618,6 +683,6 @@ export function createFloor() {
+     }
+   }
+ 
+-  return { update, stage: id => actors.get(id)?.element.dataset.stage,
++  return { update, setCase, casePosition, stage: id => actors.get(id)?.element.dataset.stage,
+     transportStage: id => actors.get(id)?.task?.kind === "transport" ? actors.get(id).element.dataset.stage : null };
+ }

@@ -1,0 +1,494 @@
+diff --git a/README.md b/README.md
+index ea85f37..e32a694 100644
+--- a/README.md
++++ b/README.md
+@@ -536,3 +536,21 @@ GPIO 掃描的測試資料涵蓋 16 鍵、去彈跳、按下、放開、方向
+ - 平面圖沿門口與走道插值。加候區使用分列排列。大量病患同時集中或在走廊交會時仍可能互相遮擋。自助報到區提供手機掛號連結，可直接使用上方列出的區網網址。
+ - 一位醫師加一位護理師代表急救或手術。固定 Seed 控制隨機事件，操作時間仍會影響跨案件的先後。
+ - 實體 RPi 驗收需確認 GPIO 晶片、line offset、權限及接線。薄膜鍵盤支援單鍵操作，需在實機驗證 GPIO 邊緣、輪詢與按鍵對照。按鈴驗證去彈跳，再用兩支手機完成接單、抵達、關聯及評估，同時核對實體區網重連及執行中推床的保護。
++
++## 個人延伸功能
++
++Dashboard 上方的「追蹤人物」可輸入病患、護理師、醫師 ID 或「死神」。也可點擊平面圖人物、載人推床或任務與事件旁的人物 ID。視角可切換「全院」「聚焦」「跟隨」，按「取消追蹤」可回到全院。人物面板沿用現有即時資料，顯示相關任務、資源和事件。暫停、恢復、倍速與特定事件會在平面圖顯示。死神的目標仍由原本的展示鍵盤控制。
++
++C Core 預設使用 Original。以 `ER_NURSE_STRATEGY=eat` 或 `ER_NURSE_STRATEGY=ect` 啟動可比較 P3/P4 護理派工的人選。兩種策略使用相同的候選資格與原有安全限制。到場、處置及轉送仍沿用核心原本的時間規則。Experiment 1 比較三種人選策略，Experiment 2 使用 Original 比較低負載、高負載與突發負載。
++
++```bash
++make -B -C rpi
++.venv/bin/python -m unittest discover -s tests -v
++.venv/bin/python -m pip install playwright
++.venv/bin/python -m playwright install chromium
++.venv/bin/python tests/run_browser.py
++.venv/bin/python exp/exp1/run.py --config exp/exp1/config.json
++.venv/bin/python exp/exp2/run.py --config exp/exp2/config.json
++```
++
++兩項 Runner 各自啟動 C Core 與 FastAPI，並在結束時關閉所啟動的程序。實驗執行、統計分析與指標見 [實驗說明](exp/README.md)。Ubuntu VM 的實際結果、重現指令與既有失敗見 [驗證報告](verification/verification.md)。Raspberry Pi 的部署方式沿用前述團隊文件，實體 GPIO 驗證保留至硬體整合階段。
+diff --git a/rpi/scheduler.c b/rpi/scheduler.c
+index 393d714..7194d7c 100644
+--- a/rpi/scheduler.c
++++ b/rpi/scheduler.c
+@@ -266,6 +266,8 @@ static struct key_event last_key;
+ static enum keypad_status keypad_status;
+ static uint64_t next_key_event;
+ static bool controller_demo;
++static bool experiment_clock;
++static enum { ORIGINAL, EAT, ECT } dispatch_strategy;
+ static int attack_cooldown_ms, attack_duration_ms;
+ static void reset_controller(void);
+ static void controller_tick(void);
+@@ -798,15 +800,43 @@ static const int *nurse_preference(const struct task *task)
+     return nurse_order;
+ }
+ 
++static int routine_eta(int nurse, const struct task *task)
++{
++    const struct patient *p = patient_by_id(task->patient);
++    bool transfer = task->kind == TRANSPORT;
++    int trolley = transfer ? trolley_for_task(task, p) : 0;
++    bool fetch = transfer && !task->return_only && !(p && p->trolley);
++    int origin = fetch ? PARKING : task->location;
++    if (fetch && trolley && corridor_carts[trolley - 1].bay)
++        origin = corridor_carts[trolley - 1].bay;
++    bool bedside = transfer || task->kind == TRIAGE_WORK || task->kind == ROUND || task->kind == WAITING_ROUND;
++    struct route route = nurse_approach(nurse, origin, !bedside, trolley);
++    if (transfer && !fetch)
++        route.points[route.length - 1] = trolley_point(origin);
++    int eta = route_eta(&route);
++    if (dispatch_strategy == EAT) return eta;
++    // Routine downstream phases currently use task-wide durations.
++    if (transfer) {
++        if (task->return_only) return eta + walk_ms;
++        bool returns_cart = task->bed != task->location &&
++            (task->bed >= BED_1 && task->bed < BED_1 + BEDS);
++        return eta + (fetch + 1 + returns_cart) * walk_ms;
++    }
++    if (task->kind == TRIAGE_WORK && p)
++        return (eta > walk_ms ? eta : walk_ms) + 3500;
++    return eta + (task->round_remaining ? task->round_remaining : 3500);
++}
++
+ static int free_nurse(int except, const struct task *task)
+ {
+     const int *order = nurse_preference(task);
++    int rank = task ? priority(task) : 2;
+     int best = 0, fastest = INT_MAX;
+     for (int i = 0; i < NURSES; ++i) {
+         int nurse = order[i];
+         if (nurse == except || nurse > enabled_nurses || nurse_task(nurse)) continue;
+-        if (!task || priority(task) > 1) return nurse;
+-        int eta = rescue_eta(nurse, NULL, task);
++        if (rank == 2 || (rank >= 3 && dispatch_strategy == ORIGINAL)) return nurse;
++        int eta = rank <= 1 ? rescue_eta(nurse, NULL, task) : routine_eta(nurse, task);
+         if (eta < fastest) {
+             fastest = eta;
+             best = nurse;
+@@ -2574,7 +2604,7 @@ static uint32_t random_next(void)
+     return sim.rng = x;
+ }
+ 
+-static struct patient *spawn_patient(bool ambulance)
++static struct patient *spawn_profile(bool ambulance, int level, bool needs_bed, int delay)
+ {
+     int simulated = 0;
+     for (int i = 0; i < PATIENTS; ++i)
+@@ -2587,12 +2617,12 @@ static struct patient *spawn_patient(bool ambulance)
+     p->simulated = true;
+     p->auto_managed = true;
+     p->ambulance = ambulance;
+-    uint32_t severity = random_next() % 40;
+-    p->level = severity < (ambulance ? 28u : 1u) ? 1 : 2 + (int)(severity % 4);
++    uint32_t severity = level ? 0 : random_next() % 40;
++    p->level = level ? level : severity < (ambulance ? 28u : 1u) ? 1 : 2 + (int)(severity % 4);
+     p->needs_er = p->level == 1;
+     p->previous_care = TRIAGE;
+-    p->needs_bed = ambulance || sim.bed_pressure_until > sim.clock || random_next() % 4 == 0;
+-    p->due = sim.clock + walk_ms + (int)(random_next() % 5) * 500;
++    p->needs_bed = level ? needs_bed : ambulance || sim.bed_pressure_until > sim.clock || random_next() % 4 == 0;
++    p->due = sim.clock + walk_ms + (level ? delay : (int)(random_next() % 5) * 500);
+     move_patient(p, ambulance ? AMBULANCE_BAY : ENTRY, false,
+                  ambulance && p->level == 1 ? TRIAGE_DESK : WAIT_A, false);
+     if (ambulance) record_event("ambulance", "救護車抵達｜S%02d", p->number);
+@@ -2600,6 +2630,11 @@ static struct patient *spawn_patient(bool ambulance)
+     return p;
+ }
+ 
++static struct patient *spawn_patient(bool ambulance)
++{
++    return spawn_profile(ambulance, 0, false, 0);
++}
++
+ static void stress_tasks(enum kind kind, int limit, bool timeout)
+ {
+     for (int i = 0; i < PATIENTS && limit > 0; ++i) {
+@@ -2632,7 +2667,7 @@ static void advance_sim_clock(void)
+ static void simulation_tick(void)
+ {
+     if (!sim.running) return;
+-    if (sim.clock >= sim.next_arrival) {
++    if (!experiment_clock && sim.clock >= sim.next_arrival) {
+         sim.next_arrival = sim.clock + sim.interval * INT64_C(1000);
+         if (spawn_patient((sim.spawned + 1) % 6 == 0) && sim.spawned % 9 == 0) {
+             record_event("surge", "多位模擬病患同時求助");
+@@ -2713,8 +2748,12 @@ static void simulation_tick(void)
+         }
+     }
+     settle();
+-    int triage_nurse = next_triage && free_triage() >= 0 ? free_nurse(0, NULL) : 0;
+-    if (triage_nurse) start_triage(next_triage, triage_nurse, true);
++    int station = free_triage();
++    if (next_triage && station >= 0) {
++        const struct task request = {.kind = TRIAGE_WORK, .patient = next_triage->id, .location = station};
++        int nurse = free_nurse(0, &request);
++        if (nurse) start_triage(next_triage, nurse, true);
++    }
+ }
+ 
+ static bool phone_patient(const struct patient *p)
+@@ -2863,6 +2902,7 @@ static void reset_simulation(int seed, int initial, int interval, int speed)
+     record_event("simulation", "已重設模擬場景｜Seed %d", seed);
+     for (int i = 0; i < initial; ++i) {
+         struct patient *p = spawn_patient(i % 6 == 5);
++        if (!p) break;
+         p->movement.at = i * 300;
+         p->due += p->movement.at;
+     }
+@@ -3662,8 +3702,8 @@ static void snapshot(struct output *out)
+     append(out, "],\"events\":[");
+     for (int i = 0; i < history_count && i < EVENTS; ++i) {
+         const struct history *event = &history[(history_count - 1 - i) % EVENTS];
+-        append(out, "%s{\"time\":%" PRId64 ",\"kind\":\"%s\",\"message\":",
+-               i ? "," : "", event->time, event->kind);
++        append(out, "%s{\"id\":%d,\"time\":%" PRId64 ",\"kind\":\"%s\",\"message\":",
++               i ? "," : "", history_count - i, event->time, event->kind);
+         json_string(out, event->message);
+         append(out, "}");
+     }
+@@ -4498,7 +4538,11 @@ static void park_for_interruption(struct task *task)
+     task->park_destination = choose_park(task, access, &task->parking_path);
+     task->parking_ms = (int)ceil(route_distance(&task->parking_path) * walk_ms / 100.0);
+     if (task->parking_ms < 250) task->parking_ms = 250;
+-    if (task->progress == RETURNING) task->return_only = true;
++    if (task->progress == RETURNING) {
++        // The patient has been handed off; the interrupted work only moves the empty cart.
++        task->patient = task->patient_number = task->rescue_id = 0;
++        task->return_only = true;
++    }
+     int i = task->trolley - 1;
+     corridor_carts[i].bay = task->park_destination == PARKING ? 0 : task->park_destination;
+     corridor_carts[i].original_task = task->id;
+@@ -4834,6 +4878,42 @@ static const char *handle_key(struct key_event event, const char *owner)
+     return NULL;
+ }
+ 
++static void scheduler_tick(void)
++{
++    check_timeouts();
++    simulation_tick();
++    observation_tick();
++    follow_up_tick();
++    finish_returns();
++    settle();
++}
++
++static const char *experiment_command(char **args, int count, struct output *out)
++{
++    if (!experiment_clock || !sim.running || count < 2) return "transition";
++    if (count == 3 && !strcmp(args[1], "step")) {
++        int ticks = positive(args[2]);
++        if (ticks < 1 || ticks > 4) return "invalid";
++        for (int i = 0; i < ticks; ++i) {
++            now += 250;
++            advance_sim_clock();
++            update_usage();
++            advance_triage();
++            controller_tick();
++            scheduler_tick();
++        }
++    } else if (count == 6 && !strcmp(args[1], "arrival")) {
++        int level = positive(args[2]), delay = positive(args[5]);
++        if (level < 1 || level > 5 || delay > 2000 ||
++            (strcmp(args[3], "0") && strcmp(args[3], "1")) ||
++            (strcmp(args[4], "0") && strcmp(args[4], "1")) ||
++            (!delay && strcmp(args[5], "0"))) return "invalid";
++        if (!spawn_profile(*args[3] == '1', level, *args[4] == '1', delay)) return "capacity";
++    } else return "invalid";
++    snapshot(out);
++    return NULL;
++}
++
+ static const char *command(char *line, struct output *out)
+ {
+     char *args[12] = {0};
+@@ -4989,6 +5069,8 @@ static const char *command(char *line, struct output *out)
+         const char *error = configure_resources(args);
+         if (error) return error;
+         append(out, "{\"ok\":true}");
++    } else if (!strcmp(op, "EXPERIMENT")) {
++        return experiment_command(args, count, out);
+     } else if (!strcmp(op, "SIM")) {
+         const char *error = simulation_command(args, count);
+         if (error) return error;
+@@ -5063,11 +5145,13 @@ static void *schedule(void *unused)
+         pthread_cond_signal(&space);
+         pthread_mutex_unlock(&mutex);
+ 
+-        now = monotonic_ms();
+-        advance_sim_clock();
+-        update_usage();
+-        advance_triage();
+-        controller_tick();
++        if (!experiment_clock || !now) {
++            now = monotonic_ms();
++            advance_sim_clock();
++            update_usage();
++            advance_triage();
++            controller_tick();
++        }
+         if (event->type == NETWORK) {
+             struct output out = { event->reply, REPLY_SIZE };
+             const char *error = command(event->line, &out);
+@@ -5088,13 +5172,8 @@ static void *schedule(void *unused)
+             if (keypad_status == KEYPAD_ERROR && reaper.held_source == KEY_GPIO) reaper.held_key = 0;
+             const char *const labels[] = {"停用", "GPIO 鍵盤已連線｜邊緣事件", "GPIO 鍵盤已連線｜輪詢", "GPIO 鍵盤初始化或讀取失敗"};
+             record_event("gpio", "%s", labels[keypad_status]);
+-        } else {
+-            check_timeouts();
+-            simulation_tick();
+-            observation_tick();
+-            follow_up_tick();
+-            finish_returns();
+-            settle();
++        } else if (!experiment_clock) {
++            scheduler_tick();
+         }
+ 
+         pthread_mutex_lock(&mutex);
+@@ -5108,6 +5187,15 @@ static void *schedule(void *unused)
+ void core_start(int timeout_seconds, int walk_seconds, bool demo, int cooldown, int duration)
+ {
+     controller_demo = demo;
++    const char *experiment = getenv("ER_EXPERIMENT");
++    experiment_clock = demo && experiment && !strcmp(experiment, "1");
++    const char *strategy = getenv("ER_NURSE_STRATEGY");
++    if (strategy && !strcmp(strategy, "eat")) dispatch_strategy = EAT;
++    else if (strategy && !strcmp(strategy, "ect")) dispatch_strategy = ECT;
++    else if (strategy && strcmp(strategy, "original")) {
++        fputs("Invalid ER_NURSE_STRATEGY (expected original, eat or ect)\n", stderr);
++        exit(EXIT_FAILURE);
++    }
+     attack_cooldown_ms = cooldown;
+     attack_duration_ms = duration;
+     reset_controller();
+diff --git a/web/dashboard.css b/web/dashboard.css
+index 0d3aa81..5026d9b 100644
+--- a/web/dashboard.css
++++ b/web/dashboard.css
+@@ -441,3 +441,29 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right,
+ }
+ .trolley[data-stage="parked_corridor"] b { color: var(--amber); }
+ .trolley.critical .trolley-body { outline: 2px solid #ef8296; }
++
++.case-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 11px 10px; }
++.case-tools input { width: 11rem; }
++.case-tools label { display: flex; align-items: center; gap: 6px; }
++.case-details { margin: 9px 11px; padding: 9px; border: 1px solid #526b83; border-radius: 8px; }
++.case-details p, .case-details ul { margin: 5px 0; }
++.case-links { display: flex; flex-wrap: wrap; gap: 5px; }
++.case-link { padding: 2px 6px; }
++.map-frame { position: relative; }
++.map-scroll.case-zoom { overflow: hidden; }
++.floor { transform-origin: 0 0; }
++[data-case-actor]:not([data-case-actor=""]) { pointer-events: auto; cursor: pointer; }
++.actor.case-dim, .grim-reaper.case-dim, [data-trolley].case-dim { opacity: .35; }
++.case-highlight { outline: 2px solid #83f6ff; outline-offset: 2px; }
++#simulation-hud, #case-hint {
++  position: absolute; z-index: 6; pointer-events: none; color: #eefaff; background: #14273aee;
++  border: 1px solid #65839c; border-radius: 8px; padding: 6px 10px; opacity: 0;
++  transition: opacity .25s;
++}
++#simulation-hud { top: 8px; right: 22px; font-weight: 700; }
++#case-hint { bottom: 8px; left: 22px; max-width: calc(100% - 44px); }
++#simulation-hud.active, #case-hint.active { opacity: 1; }
++.reaper-target { outline: 1px dashed #e4b4ff; outline-offset: 4px; }
++@media (prefers-reduced-motion: reduce) {
++  #simulation-hud, #case-hint { transition: none; }
++}
+diff --git a/web/dashboard.html b/web/dashboard.html
+index 31b70de..ff00cff 100644
+--- a/web/dashboard.html
++++ b/web/dashboard.html
+@@ -30,6 +30,17 @@
+             <span class="legend-patient">手機病患</span><span class="legend-simulated">模擬病患</span>
+           </div>
+         </div>
++        <form id="case-search" class="case-tools">
++          <label>追蹤人物 <input name="person" list="case-people" placeholder="P01、N03、死神" required></label>
++          <datalist id="case-people"></datalist>
++          <button>選取</button>
++          <label>視角 <select id="case-camera">
++            <option value="overview">全院</option><option value="focus">聚焦</option><option value="follow">跟隨</option>
++          </select></label>
++          <button id="case-clear" type="button">取消追蹤</button>
++          <span id="case-status" role="status"></span>
++        </form>
++        <div class="map-frame">
+         <div class="map-scroll" tabindex="0" aria-label="可橫向捲動的急診平面圖">
+           <div id="floor" class="floor" aria-label="急診樓層配置">
+             <div class="hall horizontal" aria-hidden="true"><span>主走廊</span></div>
+@@ -52,6 +63,10 @@
+             <div id="people" class="people" aria-hidden="true"></div>
+           </div>
+         </div>
++        <output id="simulation-hud" aria-live="polite"></output>
++        <output id="case-hint" aria-live="polite"></output>
++        </div>
++        <section id="case-details" class="case-details" aria-label="人物動態" hidden></section>
+         <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><label class="motion-control">動畫
+           <select id="motion-mode">
+             <option value="full">完整動畫</option><option value="system">跟隨系統</option>
+diff --git a/web/dashboard.js b/web/dashboard.js
+index 91461f1..433e9e6 100644
+--- a/web/dashboard.js
++++ b/web/dashboard.js
+@@ -6,7 +6,10 @@ import {
+ import { createFloor } from "./floor.js";
+ import { createController } from "./controller.js";
+ 
++import { createCaseView } from "./case-view.js";
++
+ const floor = createFloor();
++const caseView = createCaseView(floor);
+ const controller = createController();
+ const login = $("#simulation-login");
+ const controls = $("#simulation-controls");
+@@ -476,6 +479,7 @@ function render(state) {
+     clinic.textContent = "離線・等待重新同步";
+     clinic.classList.add("warn");
+     floor.update(state);
++    caseView.update(state);
+     return;
+   }
+   $("#metrics").setAttribute("aria-label", "急診概況");
+@@ -489,6 +493,7 @@ function render(state) {
+   clinicMarkup(state.clinic_schedule);
+   scheduleMarkup(state);
+   renderTimeline(state);
++  caseView.update(state);
+ }
+ 
+ const feed = stream("dashboard", render, undefined, transport => {
+diff --git a/web/floor.js b/web/floor.js
+index c056328..20dbaec 100644
+--- a/web/floor.js
++++ b/web/floor.js
+@@ -152,6 +152,12 @@ export function createFloor() {
+   const motionMode = () => motionChoice ?? (state?.demo ? "full" : "system");
+   const reduceMotion = () => motionMode() === "reduced" || (motionMode() === "system" && systemMotion.matches);
+   const people = $("#people");
++  const viewport = floor.parentElement;
++  let selection = "";
++  let related = new Set();
++  let mode = "overview";
++  let aim;
++  let camera = { x: 0, y: 0, scale: 1 };
+   const ambulance = $("#ambulance-bay");
+   let state;
+   let received;
+@@ -170,6 +176,7 @@ export function createFloor() {
+   let featuredNurse = "N03";
+   const reaper = document.createElement("div");
+   reaper.className = "grim-reaper";
++  reaper.dataset.caseActor = "死神";
+   reaper.hidden = true;
+   reaper.innerHTML = `
+     <svg viewBox="0 0 82 72" aria-hidden="true">
+@@ -218,6 +225,7 @@ export function createFloor() {
+     const element = document.createElement("div");
+     element.className = `actor ${type}${simulated ? " simulated" : ""}`;
+     element.dataset[type] = id;
++    element.dataset.caseActor = id;
+     element.innerHTML = '<b></b><i><em></em></i>';
+     element.firstChild.textContent = id;
+     people.append(element);
+@@ -508,6 +516,56 @@ export function createFloor() {
+     return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until || arriving);
+   }
+ 
++  function casePosition(id) {
++    const target = id === "死神" ? reaper : riding.has(id) ?
++      [...carts.values()].find(cart => cart.dataset.rider === id && !cart.hidden) : actors.get(id)?.element;
++    if (!target || target.hidden) return null;
++    return [parseFloat(target.style.left), parseFloat(target.style.top)];
++  }
++
++  function drawCamera() {
++    if (mode === "overview" && camera.scale === 1 && !floor.style.transform) return false;
++    if (mode !== "overview" && (!aim || mode === "follow")) aim = casePosition(selection) || aim;
++    const scale = aim ? 1.65 : 1;
++    let x = 0, y = 0;
++    if (aim) {
++      const width = floor.offsetWidth, height = floor.offsetHeight, visibleWidth = viewport.clientWidth;
++      x = Math.min(0, Math.max(visibleWidth - width * scale, visibleWidth / 2 - width * scale * aim[0] / 100));
++      y = Math.min(0, Math.max(height * (1 - scale), height / 2 - height * scale * aim[1] / 100));
++    }
++    let changing = false;
++    for (const [key, end] of Object.entries({ x, y, scale })) {
++      if (reduceMotion() || Math.abs(camera[key] - end) < .01) camera[key] = end;
++      else {
++        camera[key] += (end - camera[key]) * .18;
++        changing = true;
++      }
++    }
++    floor.style.transform = changing || aim ?
++      `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` : "";
++    return changing;
++  }
++
++  function setCase(person, links, view) {
++    const viewChanged = selection !== person || mode !== view;
++    if (!viewChanged && related.size === links.size && [...links].every(id => related.has(id))) return;
++    if (viewChanged) {
++      aim = null;
++      if (view !== "overview") viewport.scrollLeft = 0;
++    }
++    selection = person;
++    related = links;
++    mode = view;
++    viewport.classList.toggle("case-zoom", mode !== "overview");
++    draw();
++  }
++
++  function mark(element, id, resource) {
++    const relevant = related.has(id) || related.has(resource);
++    element.classList.toggle("case-highlight", Boolean(selection && relevant));
++    element.classList.toggle("case-dim", Boolean(selection && !relevant));
++  }
++
+   function draw(time = performance.now()) {
+     cancelAnimationFrame(frame);
+     if (!state) return;
+@@ -559,7 +617,14 @@ export function createFloor() {
+       cart.classList.toggle("reaper-hit", Boolean(id && id === hit));
+       cart.classList.toggle("reaper-target", Boolean(id && id === selected));
+     }
+-    if (online && (drawAgain || [...actors.values()].some(actor => actor.moving)))
++    for (const actor of actors.values()) mark(actor.element, actor.id);
++    for (const cart of carts.values()) {
++      cart.dataset.caseActor = cart.dataset.rider || "";
++      mark(cart, cart.dataset.rider, cart.dataset.trolley);
++    }
++    mark(reaper, "死神");
++    const movingCamera = drawCamera();
++    if (movingCamera || (online && (drawAgain || [...actors.values()].some(actor => actor.moving))))
+       frame = requestAnimationFrame(draw);
+   }
+ 
+@@ -618,6 +683,6 @@ export function createFloor() {
+     }
+   }
+ 
+-  return { update, stage: id => actors.get(id)?.element.dataset.stage,
++  return { update, setCase, casePosition, stage: id => actors.get(id)?.element.dataset.stage,
+     transportStage: id => actors.get(id)?.task?.kind === "transport" ? actors.get(id).element.dataset.stage : null };
+ }

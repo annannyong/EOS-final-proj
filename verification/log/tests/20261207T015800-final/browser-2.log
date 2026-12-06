@@ -1,0 +1,703 @@
+/home/zan/Desktop/EOS-final-proj/.venv/bin/python ['tests/run_browser.py', 'browser_case_view.py', 'browser_controller.py', 'browser_mixed.py', 'browser_priority.py', 'browser_schedule.py', 'browser_transport.py']
+RUN browser_case_view.py
+ER Core listening on 127.0.0.1:43601, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 119, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 43, in main
+    expect(screen.locator("#transport")).to_have_text("WebSocket 已連線")
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 15561, in to_have_text
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 660, in to_have_text
+    await self._expect_impl(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to have text 'WebSocket 已連線'
+Actual value: WebSocket 連線中 
+Call log:
+  - Expect "to_have_text" locator("#transport") with timeout 5000ms
+  - waiting for locator("#transport")
+    6 × locator resolved to <span id="transport" class="pill warn">WebSocket 重連中</span>
+      - unexpected value "WebSocket 重連中"
+    - locator resolved to <span id="transport" class="pill warn">WebSocket 連線中</span>
+    - unexpected value "WebSocket 連線中"
+
+Aria snapshot:
+- text: WebSocket 連線中
+FAIL browser_case_view.py exit=1
+RUN browser_controller.py
+ER Core listening on 127.0.0.1:59023, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_controller.py", line 149, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_controller.py", line 37, in main
+    expect(reaper).to_be_visible()
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 14844, in to_be_visible
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 869, in to_be_visible
+    await self._expect_impl(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to be visible
+Actual value: hidden 
+Call log:
+  - Expect "to_be_visible" locator(".grim-reaper") with timeout 5000ms
+  - waiting for locator(".grim-reaper")
+
+Aria snapshot:
+- banner:
+  - link "ER Command 急診掛號與即時調度":
+    - /url: /dashboard
+  - navigation "入口":
+    - link "病患入口 ↗":
+      - /url: /patient
+    - link "醫護入口 ↗":
+      - /url: /staff
+    - link "診間排程 ↓":
+      - /url: "#clinic-schedule"
+    - link "模擬控制 ↓":
+      - /url: "#simulation"
+  - status: ●RPi 連線中斷
+- main:
+  - heading "急診即時調度" [level=1]
+  - paragraph: 從到院、檢傷到診療與留觀，追蹤每一次調度。
+  - text: 等待檢傷
+  - strong: "5"
+  - text: 一般坐姿候診
+  - strong: "1"
+  - text: 臥床候診
+  - strong: "0"
+  - text: 等待推床／臥床位
+  - strong: "0"
+  - text: 等待急救
+  - strong: "0"
+  - text: 空閒推床
+  - strong: "10"
+  - text: 病患占用推床
+  - strong: "0"
+  - text: 轉送及歸還推床
+  - strong: "0"
+  - text: 使用中診間
+  - strong: 1 / 3
+  - text: 系統產生病患
+  - strong: "5"
+  - text: 手機掛號病患
+  - strong: "0"
+  - text: 進行中求助
+  - strong: "0"
+  - text: 可用床位
+  - strong: 10 / 10
+  - region "急診平面圖":
+    - heading "急診平面圖" [level=2]
+    - status: 擁塞狀態離線
+    - text: 醫師 護理師 手機病患 模擬病患 追蹤人物
+    - combobox "追蹤人物"
+    - button "選取"
+    - text: 視角
+    - combobox "視角" [disabled]:
+      - option "全院" [selected]
+      - option "聚焦"
+      - option "跟隨"
+    - button "取消追蹤" [disabled]
+    - status: 連線中斷，等待同步
+    - text: 救護車入口
+    - heading "一般坐姿候診 A" [level=3]
+    - paragraph: 6 位等候
+    - heading "診療室 1" [level=3]
+    - paragraph: D01｜可用
+    - heading "診療室 2" [level=3]
+    - paragraph: D02 正在診療 P08
+    - heading "診療室 3" [level=3]
+    - paragraph: D03｜可用
+    - heading "急救室" [level=3]
+    - paragraph: 兩床分開管理
+    - text: ER01 可用 ER02 可用
+    - heading "等候檢傷／加候區" [level=3]
+    - heading "急診掛號入口" [level=3]
+    - link "手機掛號 ↗":
+      - /url: /patient
+    - text: 急診入口 離院出口
+    - heading "檢傷區" [level=3]
+    - text: 5 位在候診區等叫號 TR01 — TR02 —
+    - heading "護理站" [level=3]
+    - text: 9 位護理師可派工
+    - heading "推床停放區" [level=3]
+    - text: T01 T02 T03 T04 T05 T06 T07 T08 T09 T10
+    - heading "觀察病床" [level=3]
+    - strong: B01
+    - text: 可用
+    - strong: B02
+    - text: 可用
+    - strong: B03
+    - text: 可用
+    - strong: B04
+    - text: 可用
+    - strong: B05
+    - text: 可用
+    - strong: B06
+    - text: 可用
+    - strong: B07
+    - text: 可用
+    - strong: B08
+    - text: 可用
+    - strong: B09
+    - text: 可用
+    - strong: B10
+    - text: 可用
+    - heading "醫師待命區" [level=3]
+    - heading "臥床候診" [level=3]
+    - text: W01 空位 W02 空位 W03 空位 W04 空位 W05 空位 W06 空位 W07 空位 W08 空位 W09 空位 W10 空位
+    - heading "手術室 OR01" [level=3]
+    - paragraph: 待命
+    - text: OR01 可用 CP01 CP02 CP03
+    - status: RESUMED · 1×
+    - status
+    - text: N03｜護理站｜可派工 動畫
+    - combobox "動畫":
+      - option "完整動畫" [selected]
+      - option "跟隨系統"
+      - option "減少動畫"
+    - text: 步行動畫 6 秒
+  - complementary "排程與事件":
+    - group:
+      - text: 護理任務
+      - heading "護理任務" [level=2]
+      - text: "0"
+      - heading "Ready Queue 0" [level=3]
+      - paragraph: 目前沒有等待派工的任務
+      - heading "進行中／待接單 0" [level=3]
+      - paragraph: 目前沒有已指派的任務
+      - heading "等待資源 1" [level=3]
+      - paragraph: P06 展示流程・暫緩叫號
+    - group:
+      - text: 事件紀錄
+      - heading "事件紀錄" [level=2]
+      - text: WebSocket 已連線
+      - list:
+        - listitem:
+          - time: 02:01:25
+          - text: YELLOW｜候診 6｜急救床等待 0
+        - listitem:
+          - time: 02:01:22
+          - text: 模擬 已開始自動模擬
+        - listitem:
+          - time: 02:01:22
+          - text: 控制器 PC Keyboard 按鍵 0
+        - listitem:
+          - time: 02:01:17
+          - text: S05 掛號｜急診入口
+          - button "S05"
+        - listitem:
+          - time: 02:01:17
+          - text: S04 掛號｜急診入口
+          - button "S04"
+        - listitem:
+          - time: 02:01:17
+          - text: S03 掛號｜急診入口
+          - button "S03"
+        - listitem:
+          - time: 02:01:17
+          - text: S02 掛號｜急診入口
+          - button "S02"
+        - listitem:
+          - time: 02:01:17
+          - text: S01 掛號｜急診入口
+          - button "S01"
+        - listitem:
+          - time: 02:01:17
+          - text: 模擬 已重設模擬場景｜Seed 43
+        - listitem:
+          - time: 02:01:17
+          - text: D02 正在診療 P08
+          - button "D02"
+          - button "P08"
+        - listitem:
+          - time: 02:01:17
+          - text: 已載入展示場景
+  - region "即時診間排程":
+    - heading "即時診間排程" [level=2]
+    - text: 離線・等待重新同步
+    - article:
+      - heading "R1 診療室 1" [level=3]:
+        - strong: R1
+        - text: 診療室 1
+      - text: D01 可診療 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "R2 診療室 2" [level=3]:
+        - strong: R2
+        - text: 診療室 2
+      - text: D02 診療中 正式分配
+      - strong: P08
+      - term: 診療時間
+      - definition: 00:07
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 100.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "R3 診療室 3" [level=3]:
+        - strong: R3
+        - text: 診療室 3
+      - text: D03 可診療 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "ER01 急救床 ER01" [level=3]:
+        - strong: ER01
+        - text: 急救床 ER01
+      - text: D04 待命 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "ER02 急救床 ER02" [level=3]:
+        - strong: ER02
+        - text: 急救床 ER02
+      - text: D05 待命 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "OR01 手術室 OR01" [level=3]:
+        - strong: OR01
+        - text: 手術室 OR01
+      - text: D06 待命 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - heading "一般診間候診佇列" [level=3]
+    - paragraph: 每 60 個模擬秒提升一級，最高優先權 2。
+    - region "一般診間候診佇列":
+      - table "一般診間候診佇列":
+        - rowgroup:
+          - row "順位 病患 檢傷等級 動態優先權 Aging 提升 本次候診 預計診間":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "檢傷等級"
+            - columnheader "動態優先權"
+            - columnheader "Aging 提升"
+            - columnheader "本次候診"
+            - columnheader "預計診間"
+        - rowgroup:
+          - row "1 P06 第 4 級 4 — 00:03 展示流程・暫緩叫號":
+            - cell "1"
+            - rowheader "P06"
+            - cell "第 4 級"
+            - cell "4"
+            - cell "—"
+            - cell "00:03"
+            - cell "展示流程・暫緩叫號"
+    - heading "急救等待佇列" [level=3]
+    - region "急救等待佇列":
+      - table "急救等待佇列":
+        - rowgroup:
+          - row "順位 病患 危急程度 急救資源等待 緊急轉送狀態 預計急救床":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "危急程度"
+            - columnheader "急救資源等待"
+            - columnheader "緊急轉送狀態"
+            - columnheader "預計急救床"
+        - rowgroup:
+          - row "目前沒有等待急救的病患":
+            - cell "目前沒有等待急救的病患"
+    - heading "手術等待佇列" [level=3]
+    - region "手術等待佇列":
+      - table "手術等待佇列":
+        - rowgroup:
+          - row "順位 病患 手術緊急程度 手術資源等待 手術室狀態":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "手術緊急程度"
+            - columnheader "手術資源等待"
+            - columnheader "手術室狀態"
+        - rowgroup:
+          - row "目前沒有等待手術的病患":
+            - cell "目前沒有等待手術的病患"
+  - region "留觀照護監控":
+    - heading "留觀照護監控" [level=2]
+    - text: 巡房 0・等待或進行複診 0
+    - region "留觀照護監控":
+      - table "留觀照護監控":
+        - rowgroup:
+          - row "床位 病患 留觀／病況 醫護 已留觀 巡房 處置進度":
+            - columnheader "床位"
+            - columnheader "病患"
+            - columnheader "留觀／病況"
+            - columnheader "醫護"
+            - columnheader "已留觀"
+            - columnheader "巡房"
+            - columnheader "處置進度"
+        - rowgroup:
+          - row "B01 可用":
+            - rowheader "B01"
+            - cell "可用"
+          - row "B02 可用":
+            - rowheader "B02"
+            - cell "可用"
+          - row "B03 可用":
+            - rowheader "B03"
+            - cell "可用"
+          - row "B04 可用":
+            - rowheader "B04"
+            - cell "可用"
+          - row "B05 可用":
+            - rowheader "B05"
+            - cell "可用"
+          - row "B06 可用":
+            - rowheader "B06"
+            - cell "可用"
+          - row "B07 可用":
+            - rowheader "B07"
+            - cell "可用"
+          - row "B08 可用":
+            - rowheader "B08"
+            - cell "可用"
+          - row "B09 可用":
+            - rowheader "B09"
+            - cell "可用"
+          - row "B10 可用":
+            - rowheader "B10"
+            - cell "可用"
+    - article:
+      - heading "巡房派工" [level=3]
+      - paragraph: 目前沒有巡房任務
+    - article:
+      - heading "複診任務" [level=3]
+      - paragraph: 目前沒有複診任務
+    - article:
+      - heading "醫師工作與位置" [level=3]
+      - paragraph: D01・待命・診療室 1 D02・看診中・診療室 2 D03・待命・診療室 3 D04・待命・醫師待命區 D05・待命・醫師待命區 D06・待命・醫師待命區
+  - region "緊急事件監控":
+    - heading "緊急事件監控" [level=2]
+    - text: 0 件事件
+    - paragraph: 目前沒有緊急事件。
+  - region "檢傷站與留觀床排程":
+    - heading "檢傷站與留觀床排程" [level=2]
+    - article:
+      - heading "TR01・可用" [level=3]
+      - paragraph: —・— ・已執行 0 秒・使用率 0.0% ・共用候診 5 人・下一位 S01
+    - article:
+      - heading "TR02・可用" [level=3]
+      - paragraph: —・— ・已執行 0 秒・使用率 0.0% ・共用候診 5 人・下一位 S02
+    - article:
+      - heading "留觀候床 0 人" [level=3]
+      - paragraph: 目前沒有候床病患
+  - region "暫停任務佇列":
+    - heading "暫停任務佇列" [level=2]
+    - paragraph: 目前沒有暫停的任務。
+  - group:
+    - text: 實體控制器／死神控制
+    - button "1 召喚死神" [disabled]
+    - button "2 向上移動" [disabled]
+    - button "3 切換目標" [disabled]
+    - button "A 揮刀攻擊" [disabled]
+    - button "4 向左移動" [disabled]
+    - button "5 鎖定追蹤" [disabled]
+    - button "6 向右移動" [disabled]
+    - button "B 救護車抵達" [disabled]
+    - button "7 切換巡遊" [disabled]
+    - button "8 向下移動" [disabled]
+    - button "9 隱藏死神" [disabled]
+    - button "C 多人求助" [disabled]
+    - button "* 降低倍速" [disabled]
+    - button "0 暫停／繼續" [disabled]
+    - button "# 提高倍速" [disabled]
+    - button "D 留觀惡化" [disabled]
+    - checkbox "開啟 PC 鍵盤控制" [checked] [disabled]
+    - text: 開啟 PC 鍵盤控制
+    - paragraph: GPIO 鍵盤 未啟用｜最近按鍵 0・PC Keyboard
+    - paragraph: 未召喚｜目標 —｜冷卻 0.0 秒｜1× 執行中
+    - status: 待操作｜最近攻擊 待操作
+    - paragraph: 揮刀 0 次｜命中 0 次｜惡化 0 人｜平均護理反應 —｜待完成 0 人｜已處置 0 人
+  - region "自動模擬":
+    - heading "自動模擬" [level=2]
+    - text: C Core 離線 護理師
+    - spinbutton "護理師": "9"
+    - text: 一般診療醫師
+    - spinbutton "一般診療醫師": "3"
+    - text: 急救床與醫師
+    - spinbutton "急救床與醫師": "2"
+    - text: 檢傷站
+    - spinbutton "檢傷站": "2"
+    - text: 留觀病床
+    - spinbutton "留觀病床": "10"
+    - text: 移動推床
+    - spinbutton "移動推床": "10"
+    - button "套用資源配置"
+    - text: 指定病患
+    - combobox "指定病患":
+      - option "P06" [selected]
+      - option "P08"
+      - option "S01"
+      - option "S02"
+      - option "S03"
+      - option "S04"
+      - option "S05"
+    - button "觸發緊急求助"
+    - group: 留觀參數與展示情境
+    - group:
+      - text: Simulation Settings Random Seed
+      - spinbutton "Random Seed": "43"
+      - text: 初始病患
+      - spinbutton "初始病患": "5"
+      - text: 到院間隔（秒）
+      - spinbutton "到院間隔（秒）": "30"
+      - text: 模擬速度
+      - combobox "模擬速度":
+        - option "1×" [selected]
+        - option "2×"
+        - option "3×"
+        - option "4×"
+      - text: 一般候診 Aging 間隔（秒）
+      - spinbutton "一般候診 Aging 間隔（秒）": "60"
+      - button "套用 Aging 間隔" [disabled]
+      - text: 自動新增病患
+      - combobox "自動新增病患":
+        - option "ON" [selected]
+        - option "OFF・Drain"
+      - button "套用自動到院" [disabled]
+    - button "開始" [disabled]
+    - button "暫停" [disabled]
+    - button "套用間隔／速度" [disabled]
+    - button "重設模擬場景" [disabled]
+    - button "救護車抵達" [disabled]
+    - button "同時求助與搶占" [disabled]
+    - button "接單逾時" [disabled]
+    - button "床位壓力" [disabled]
+    - group: Demo Scenarios
+  - region "資源與績效":
+    - group:
+      - text: 資源與績效明細
+      - heading "資源與績效" [level=2]
+      - button "匯出 CSV"
+      - text: 護理師
+      - meter "護理師使用率"
+      - strong: 0.0%
+      - text: 醫師
+      - meter "醫師使用率"
+      - strong: 16.7%
+      - text: 急救床
+      - meter "急救床使用率"
+      - strong: 0.0%
+      - text: 手術室
+      - meter "手術室使用率"
+      - strong: 0.0%
+      - text: 留觀病床
+      - meter "留觀病床使用率"
+      - strong: 0.0%
+      - text: 移動推床
+      - meter "移動推床使用率"
+      - strong: 0.0%
+      - term: 系統生成
+      - definition: "5"
+      - term: 手機掛號
+      - definition: "0"
+      - term: 完成診療人數
+      - definition: "0"
+      - term: 完成病患數
+      - definition: "0"
+      - term: 一般候診平均時間
+      - definition: —
+      - term: 一般候診最長時間
+      - definition: 0.0 秒
+      - term: 第 1 級平均候診
+      - definition: —
+      - term: 第 2 級平均候診
+      - definition: —
+      - term: 第 3 級平均候診
+      - definition: —
+      - term: 第 4 級平均候診
+      - definition: —
+      - term: 第 5 級平均候診
+      - definition: —
+      - term: 緊急求助平均回應
+      - definition: —
+      - term: 最大回應時間
+      - definition: 0.0 秒
+      - term: 急救床預留至接人
+      - definition: —
+      - term: 巡房完成
+      - definition: "0"
+      - term: 巡房逾時
+      - definition: "0"
+      - term: 平均巡房延遲
+      - definition: —
+      - term: 醫師複診完成
+      - definition: "0"
+      - term: 平均複診反應
+      - definition: —
+      - term: 醫師任務暫停
+      - definition: "0"
+      - term: 醫師任務恢復
+      - definition: "0"
+      - term: 暫停叫號累計
+      - definition: 0.0 秒
+      - term: 留觀再急救
+      - definition: "0"
+      - term: 一般留觀平均時間
+      - definition: —
+      - term: 術後留觀平均時間
+      - definition: —
+      - term: 急救資源平均等待
+      - definition: —
+      - term: 手術資源平均等待
+      - definition: —
+      - term: 搶占次數
+      - definition: "0"
+      - term: 暫停任務數
+      - definition: "0"
+      - term: 恢復任務數
+      - definition: "0"
+      - term: 逾時改派次數
+      - definition: "0"
+      - term: 真實經過時間
+      - definition: 7.2 秒
+      - term: 模擬經過時間
+      - definition: 3.0 秒
+      - term: 出院吞吐量
+      - definition: 0.00 人／實際分鐘
+  - region "任務時間軸":
+    - heading "任務時間軸" [level=2]
+    - text: 排隊／待接單 前往 處理
+    - paragraph: 目前沒有任務可顯示
+FAIL browser_controller.py exit=1
+RUN browser_mixed.py
+ER Core listening on 127.0.0.1:59233, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_mixed.py", line 62, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_mixed.py", line 43, in main
+    assert not patient.evaluate("actor => actor.classList.contains('simulated')")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 11515, in evaluate
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 387, in finish
+    raise e from None
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/locator.py", line 327, in evaluate
+    return await self._with_element(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/locator.py", line 162, in _with_element
+    result = await self._frame._channel.waitForSelector(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py", line 398, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+playwright._impl._errors.TimeoutError: Locator.evaluate: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("[data-patient=\"P07\"]")
+
+FAIL browser_mixed.py exit=1
+RUN browser_priority.py
+ER Core listening on 127.0.0.1:36889, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 129, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 54, in main
+    expect(task_card(intake)).to_contain_text("檢傷中", timeout=9000)
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 14994, in to_contain_text
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 306, in to_contain_text
+    await self._expect_impl(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to contain text '檢傷中'
+Actual value: 
+      P07｜檢傷院內派工
+      檢傷站 TR01｜N01
+      
+      
+      
+      已叫號・前往檢傷
+    P07N01 
+Call log:
+  - Expect "to_contain_text" locator("[data-task=\"1\"]") with timeout 9000ms
+  - waiting for locator("[data-task=\"1\"]")
+    7 × locator resolved to <article class="" data-task="1" data-priority="3">…</article>
+      - unexpected value "
+      P07｜檢傷院內派工
+      檢傷站 TR01｜N01
+      
+      
+      
+      已叫號・前往檢傷
+    P07N01"
+
+Aria snapshot:
+- article:
+  - heading "P07｜檢傷" [level=4]
+  - text: 院內派工
+  - paragraph: 檢傷站 TR01｜N01
+  - text: 已叫號・前往檢傷
+  - button "P07"
+  - button "N01"
+FAIL browser_priority.py exit=1
+RUN browser_schedule.py
+ER Core listening on 127.0.0.1:58237, ack timeout 30s
+Chromium: 三種候診表、可設定 Aging、危急重新分流、排程與實際叫號一致，窄螢幕版面通過
+PASS browser_schedule.py exit=0
+RUN browser_transport.py
+ER Core listening on 127.0.0.1:44629, ack timeout 30s
+Chromium: P07 檢傷、取空床、走廊推床、重整、重連及切換分頁、床旁等待、歸還與兩床並行通過
+PASS browser_transport.py exit=0
+exit=1

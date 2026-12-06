@@ -1,0 +1,14 @@
+RUN browser_care_paths.py
+ER Core listening on 127.0.0.1:57291, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_care_paths.py", line 124, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_care_paths.py", line 61, in main
+    assert nurse_task["status"] == "assigned" and not nurse_task["auto_managed"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+FAIL browser_care_paths.py exit=1
+RUN browser_controller.py
+ER Core listening on 127.0.0.1:39657, ack timeout 30s
+Chromium：16 鍵、虛擬鍵盤、移動中間座標、長按放開、命中同步、暫停及動畫偏好通過
+PASS browser_controller.py exit=0

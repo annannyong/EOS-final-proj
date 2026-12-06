@@ -1,0 +1,30 @@
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... FAIL
+test_clinic_forecast_updates_over_websocket_without_pinning_patients (test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients) ... ok
+test_dashboard_emergency_retains_source_and_needs_assessment (test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment) ... ok
+test_empty_trolley_parks_before_rescue_and_reassigns_safely (test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely) ... ok
+test_full_beds_and_next_patient_allocated_on_release (test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release) ... ok
+test_link_loss_refuses_to_confirm_and_resynchronizes (test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes) ... ok
+test_paused_automatic_bedside_review_yields_to_manual_er_request (test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request) ... ok
+test_preemption_busy_queue_and_first_in_first_out (test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out) ... ok
+test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it) ... ok
+test_simulated_timeout_and_bed_pressure (test_demo.DemoTest.test_simulated_timeout_and_bed_pressure) ... ok
+test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed (test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed) ... ok
+test_triage_lock_and_duplicate_transport_from_two_phones (test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones) ... ok
+test_unanswered_bedside_review_releases_room_and_is_delegated (test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated) ... ok
+
+======================================================================
+FAIL: test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1316, in test_all_trolleys_in_use_until_return_and_started_work_is_protected
+    self.assertEqual(urgent_phone_2.send("/api/patient/help", {})["status"], "queued")
+AssertionError: 'assigned' != 'queued'
+- assigned
++ queued
+
+
+----------------------------------------------------------------------
+Ran 13 tests in 248.025s
+
+FAILED (failures=1)
+exit=1

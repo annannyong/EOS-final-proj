@@ -1,0 +1,27 @@
+dfefa4efb8a176f6e90047424497683194667df3
+make: Entering directory '/home/zan/Desktop/EOS-final-proj/rpi'
+cc  -O2 -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread main.c scheduler.c keypad_filter.c  -lm -o er-core
+make: Leaving directory '/home/zan/Desktop/EOS-final-proj/rpi'
+build exit=0
+setUpClass (test_demo.DemoTest) ... ERROR
+test_matrix_debounce_repeat_ghosting_and_scheduler_queue (test_keypad.KeypadTest.test_matrix_debounce_repeat_ghosting_and_scheduler_queue) ... ok
+
+======================================================================
+ERROR: setUpClass (test_demo.DemoTest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 71, in setUpClass
+    cls.core_port, cls.web_port = unused_port(), unused_port()
+                                  ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 23, in unused_port
+    with socket.socket() as sock:
+         ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/socket.py", line 233, in __init__
+    _socket.socket.__init__(self, family, type, proto, fileno)
+PermissionError: [Errno 1] Operation not permitted
+
+----------------------------------------------------------------------
+Ran 1 test in 1.999s
+
+FAILED (errors=1)
+unittest exit=1

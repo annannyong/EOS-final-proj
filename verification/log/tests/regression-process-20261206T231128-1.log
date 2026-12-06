@@ -1,0 +1,19 @@
+test_ack_timer_rejects_old_assignment (test_demo.DemoTest.test_ack_timer_rejects_old_assignment) ... ok
+test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility (test_demo.DemoTest.test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility) ... ok
+test_controller_deterioration_waits_for_current_transport_handoff (test_demo.DemoTest.test_controller_deterioration_waits_for_current_transport_handoff) ... ok
+test_emergency_suspends_and_resumes_in_progress_round (test_demo.DemoTest.test_emergency_suspends_and_resumes_in_progress_round) ... ok
+test_five_transport_crews_and_active_trolley_cannot_be_disabled (test_demo.DemoTest.test_five_transport_crews_and_active_trolley_cannot_be_disabled) ... ok
+test_keypad_hold_bounds_sources_and_special_events (test_demo.DemoTest.test_keypad_hold_bounds_sources_and_special_events) ... ok
+test_nursing_help_and_repeat_crisis_hold_bed_until_pickup (test_demo.DemoTest.test_nursing_help_and_repeat_crisis_hold_bed_until_pickup) ... ok
+test_preempted_transport_releases_trolley_and_keeps_bed_reservation (test_demo.DemoTest.test_preempted_transport_releases_trolley_and_keeps_bed_reservation) ... ok
+test_registered_patient_help_and_duplicate_staff (test_demo.DemoTest.test_registered_patient_help_and_duplicate_staff) ... ok
+test_simulated_site_bell_requires_arrival_before_linking (test_demo.DemoTest.test_simulated_site_bell_requires_arrival_before_linking) ... ok
+test_stretcher_need_is_recorded_only_when_simulated_triage_completes (test_demo.DemoTest.test_stretcher_need_is_recorded_only_when_simulated_triage_completes) ... ok
+test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack (test_demo.DemoTest.test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack) ... ok
+test_twenty_registrations_and_two_triage_walks (test_demo.DemoTest.test_twenty_registrations_and_two_triage_walks) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 141.157s
+
+OK
+exit=0

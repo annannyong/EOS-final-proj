@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "core.h"
+#include "led.h"
 
 #include <errno.h>
 #include <netdb.h>
@@ -141,8 +142,10 @@ static void *client_loop(void *argument)
     return NULL;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--led-test")) return led_test();
+    if (argc != 1) { fputs("Usage: er-core [--led-test]\n", stderr); return EXIT_FAILURE; }
     const char *host = setting("ER_BIND", "127.0.0.1");
     const char *port = setting("ER_CORE_PORT", "7100");
     const char *chip = getenv("ER_GPIO_CHIP");
@@ -193,6 +196,7 @@ int main(void)
         submit_keypad_status(KEYPAD_ERROR);
 #endif
     }
+    if (led_start()) return EXIT_FAILURE;
     printf("ER Core listening on %s:%s, ack timeout %ds\n", host, port, timeout);
     fflush(stdout);
     while (listener_fd >= 0) {

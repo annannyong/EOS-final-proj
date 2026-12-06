@@ -1,0 +1,7 @@
+Get:1 http://tw.archive.ubuntu.com/ubuntu noble/universe amd64 libgpiod-dev amd64 1.6.3-1.1build1 [60.2 kB]
+Get:2 http://tw.archive.ubuntu.com/ubuntu noble/universe amd64 libgpiod2t64 amd64 1.6.3-1.1build1 [41.9 kB]
+Fetched 102 kB in 1s (195 kB/s)
+make: Entering directory '/home/zan/Desktop/EOS-final-proj/rpi'
+cc  -O2 -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread -DWITH_GPIO `pkg-config --atleast-version=2 libgpiod && echo -DGPIOD_V2` `pkg-config --cflags libgpiod` main.c scheduler.c keypad_filter.c led.c gpio.c keypad.c  `pkg-config --libs libgpiod` -lm -o er-core-gpio
+make: Leaving directory '/home/zan/Desktop/EOS-final-proj/rpi'
+exit=0

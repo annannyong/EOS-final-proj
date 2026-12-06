@@ -152,6 +152,12 @@ export function createFloor() {
   const motionMode = () => motionChoice ?? (state?.demo ? "full" : "system");
   const reduceMotion = () => motionMode() === "reduced" || (motionMode() === "system" && systemMotion.matches);
   const people = $("#people");
+  const viewport = floor.parentElement;
+  let selection = "";
+  let related = new Set();
+  let mode = "overview";
+  let aim;
+  let camera = { x: 0, y: 0, scale: 1 };
   const ambulance = $("#ambulance-bay");
   let state;
   let received;
@@ -170,6 +176,7 @@ export function createFloor() {
   let featuredNurse = "N03";
   const reaper = document.createElement("div");
   reaper.className = "grim-reaper";
+  reaper.dataset.caseActor = "死神";
   reaper.hidden = true;
   reaper.innerHTML = `
     <svg viewBox="0 0 82 72" aria-hidden="true">
@@ -218,6 +225,7 @@ export function createFloor() {
     const element = document.createElement("div");
     element.className = `actor ${type}${simulated ? " simulated" : ""}`;
     element.dataset[type] = id;
+    element.dataset.caseActor = id;
     element.innerHTML = '<b></b><i><em></em></i>';
     element.firstChild.textContent = id;
     people.append(element);
@@ -508,6 +516,56 @@ export function createFloor() {
     return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until || arriving);
   }
 
+  function casePosition(id) {
+    const target = id === "死神" ? reaper : riding.has(id) ?
+      [...carts.values()].find(cart => cart.dataset.rider === id && !cart.hidden) : actors.get(id)?.element;
+    if (!target || target.hidden) return null;
+    return [parseFloat(target.style.left), parseFloat(target.style.top)];
+  }
+
+  function drawCamera() {
+    if (mode === "overview" && camera.scale === 1 && !floor.style.transform) return false;
+    if (mode !== "overview" && (!aim || mode === "follow")) aim = casePosition(selection) || aim;
+    const scale = aim ? 1.65 : 1;
+    let x = 0, y = 0;
+    if (aim) {
+      const width = floor.offsetWidth, height = floor.offsetHeight, visibleWidth = viewport.clientWidth;
+      x = Math.min(0, Math.max(visibleWidth - width * scale, visibleWidth / 2 - width * scale * aim[0] / 100));
+      y = Math.min(0, Math.max(height * (1 - scale), height / 2 - height * scale * aim[1] / 100));
+    }
+    let changing = false;
+    for (const [key, end] of Object.entries({ x, y, scale })) {
+      if (reduceMotion() || Math.abs(camera[key] - end) < .01) camera[key] = end;
+      else {
+        camera[key] += (end - camera[key]) * .18;
+        changing = true;
+      }
+    }
+    floor.style.transform = changing || aim ?
+      `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` : "";
+    return changing;
+  }
+
+  function setCase(person, links, view) {
+    const viewChanged = selection !== person || mode !== view;
+    if (!viewChanged && related.size === links.size && [...links].every(id => related.has(id))) return;
+    if (viewChanged) {
+      aim = null;
+      if (view !== "overview") viewport.scrollLeft = 0;
+    }
+    selection = person;
+    related = links;
+    mode = view;
+    viewport.classList.toggle("case-zoom", mode !== "overview");
+    draw();
+  }
+
+  function mark(element, id, resource) {
+    const relevant = related.has(id) || related.has(resource);
+    element.classList.toggle("case-highlight", Boolean(selection && relevant));
+    element.classList.toggle("case-dim", Boolean(selection && !relevant));
+  }
+
   function draw(time = performance.now()) {
     cancelAnimationFrame(frame);
     if (!state) return;
@@ -559,7 +617,14 @@ export function createFloor() {
       cart.classList.toggle("reaper-hit", Boolean(id && id === hit));
       cart.classList.toggle("reaper-target", Boolean(id && id === selected));
     }
-    if (online && (drawAgain || [...actors.values()].some(actor => actor.moving)))
+    for (const actor of actors.values()) mark(actor.element, actor.id);
+    for (const cart of carts.values()) {
+      cart.dataset.caseActor = cart.dataset.rider || "";
+      mark(cart, cart.dataset.rider, cart.dataset.trolley);
+    }
+    mark(reaper, "死神");
+    const movingCamera = drawCamera();
+    if (movingCamera || (online && (drawAgain || [...actors.values()].some(actor => actor.moving))))
       frame = requestAnimationFrame(draw);
   }
 
@@ -618,6 +683,6 @@ export function createFloor() {
     }
   }
 
-  return { update, stage: id => actors.get(id)?.element.dataset.stage,
+  return { update, setCase, casePosition, stage: id => actors.get(id)?.element.dataset.stage,
     transportStage: id => actors.get(id)?.task?.kind === "transport" ? actors.get(id).element.dataset.stage : null };
 }

@@ -1,0 +1,7 @@
+second,general,er,or_wait,triage,observation,queued_tasks,patient_queue,critical_waiting,changed_ms,yellow,red,congestion,admitted,active_patients,visits_done,preempted,resumed,nurse_utilization,doctor_utilization,er_utilization,or_utilization,bed_utilization,trolley_utilization
+0,0,0,0,5,0,0,5,0,0,5,10,GREEN,5,5,0,0,0,0.0,0.0,0.0,0.0,0.0,0.0
+3,0,0,0,5,0,0,5,0,3000,5,10,YELLOW,5,5,0,0,0,0.0,0.0,0.0,0.0,0.0,0.0
+20,0,0,0,4,0,0,4,0,20000,5,10,GREEN,8,8,0,0,0,0.1472,0.0833,0.0,0.0,0.0,0.0
+31,3,0,0,2,0,0,5,0,31000,5,10,YELLOW,10,10,0,0,0,0.1738,0.2218,0.0,0.0,0.0,0.0
+168,5,1,0,1,0,0,7,1,167750,5,10,RED,33,18,21,0,0,0.4547,0.6334,0.5543,0.0,0.2647,0.2405
+174,6,0,0,1,0,0,7,0,173750,5,10,YELLOW,34,19,21,0,0,0.4697,0.6403,0.5697,0.0,0.2763,0.2443

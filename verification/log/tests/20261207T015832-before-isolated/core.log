@@ -1,0 +1,32 @@
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... FAIL
+test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions) ... FAIL
+
+======================================================================
+FAIL: test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 1301, in test_all_trolleys_in_use_until_return_and_started_work_is_protected
+    self.action(task, "pickup")
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 147, in action
+    return (client or self.staff).send(f"/api/staff/task/{task['id']}", {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/staff/task/4: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 119, in setUp
+    self.load("routine")
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 125, in load
+    self.staff.send("/api/demo/load", {"scenario": scenario})
+  File "/tmp/er-previous.tGfvV7/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/demo/load: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+----------------------------------------------------------------------
+Ran 2 tests in 23.075s
+
+FAILED (failures=2)

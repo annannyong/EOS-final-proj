@@ -1,0 +1,10 @@
+RUN 31-low-original
+ER Core listening on 127.0.0.1:58523, ack timeout 30s
+PASS 31-low-original
+RUN 31-high-original
+ER Core listening on 127.0.0.1:47297, ack timeout 30s
+PASS 31-high-original
+RUN 31-burst-original
+ER Core listening on 127.0.0.1:46407, ack timeout 30s
+PASS 31-burst-original
+PASS exit=0

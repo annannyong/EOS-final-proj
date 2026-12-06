@@ -1,0 +1,28 @@
+RUN 43-low-original
+ER Core listening on 127.0.0.1:42889, ack timeout 30s
+PASS 43-low-original
+RUN 43-high-original
+ER Core listening on 127.0.0.1:41797, ack timeout 30s
+PASS 43-high-original
+RUN 43-burst-original
+ER Core listening on 127.0.0.1:32843, ack timeout 30s
+PASS 43-burst-original
+RUN 77-low-original
+ER Core listening on 127.0.0.1:59429, ack timeout 30s
+PASS 77-low-original
+RUN 77-high-original
+ER Core listening on 127.0.0.1:35943, ack timeout 30s
+PASS 77-high-original
+RUN 77-burst-original
+ER Core listening on 127.0.0.1:55857, ack timeout 30s
+PASS 77-burst-original
+RUN 103-low-original
+ER Core listening on 127.0.0.1:60699, ack timeout 30s
+PASS 103-low-original
+RUN 103-high-original
+ER Core listening on 127.0.0.1:35037, ack timeout 30s
+PASS 103-high-original
+RUN 103-burst-original
+ER Core listening on 127.0.0.1:46473, ack timeout 30s
+PASS 103-burst-original
+PASS exit=0

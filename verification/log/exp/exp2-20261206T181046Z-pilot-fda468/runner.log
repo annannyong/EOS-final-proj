@@ -1,0 +1,10 @@
+RUN 31-low-fixed-order
+ER Core listening on 127.0.0.1:37783, ack timeout 30s
+PASS 31-low-fixed-order
+RUN 31-high-fixed-order
+ER Core listening on 127.0.0.1:54099, ack timeout 30s
+PASS 31-high-fixed-order
+RUN 31-burst-fixed-order
+ER Core listening on 127.0.0.1:55923, ack timeout 30s
+PASS 31-burst-fixed-order
+PASS exit=0

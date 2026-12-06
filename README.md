@@ -536,3 +536,94 @@ GPIO 掃描的測試資料涵蓋 16 鍵、去彈跳、按下、放開、方向�
 - 平面圖沿門口與走道插值。加候區使用分列排列。大量病患同時集中或在走廊交會時仍可能互相遮擋。自助報到區提供手機掛號連結，可直接使用上方列出的區網網址。
 - 一位醫師加一位護理師代表急救或手術。固定 Seed 控制隨機事件，操作時間仍會影響跨案件的先後。
 - 實體 RPi 驗收需確認 GPIO 晶片、line offset、權限及接線。薄膜鍵盤支援單鍵操作，需在實機驗證 GPIO 邊緣、輪詢與按鍵對照。按鈴驗證去彈跳，再用兩支手機完成接單、抵達、關聯及評估，同時核對實體區網重連及執行中推床的保護。
+
+## New Features（新增功能）
+
+Dashboard 的平面圖保留人物動畫。可點選人物、載人推床或事件旁的 ID，也可在「追蹤人物」輸入 ID。切換全院、聚焦、跟隨可改變鏡頭。Case View 維持可見，顯示相關任務、資源與搶占事件。暫停、倍速、死神目標與揮刀結果沿用原有操作，狀態和提示顯示在平面圖。Simulation Settings、Demo Scenarios 與詳細資訊可收合。
+
+Simulation Settings 的「自動新增病患」可切換至 OFF 並套用，讓現有病患繼續完成流程。手機掛號、B 鍵救護車及原有事件仍可操作。重新開啟後從下一個正常到院間隔開始。Pause／Resume 保留設定及場景階段；Reset 重新開啟自動到院並清除 H。啟動其他 A～G 情境也會清除 H 的剩餘突發事件。
+
+展開 Demo Scenarios，確認 H 的起始人數、低負載間隔、低負載時間、突發時間與人數，再按「H・擁塞與恢復」。預設先低負載 40 秒，接著在 12 個模擬秒內安排 28 人到院，再回到每 20 個模擬秒一人。H 使用畫面 Seed、現有倍速及目前資源限制。可暫停、Reset 或切換場景停止 H，也可切到 Drain 觀察隊列消化。平面圖的小型 LED 依 C Core 的實際隊列狀態更新。
+
+LED 的隊列數為檢傷、一般、急救、手術與留觀候床的條目總和。預設 0–4 綠、5–9 黃、10 以上紅，危急病患等待已滿載的急救床時立即轉紅。一般升級需維持 3 秒，降級 5 秒。模擬時使用模擬時鐘，暫停時穩定計時凍結，緊急覆蓋仍可立即觸發。可設定 `ER_CONGESTION_YELLOW`、`ER_CONGESTION_RED`、`ER_CONGESTION_UP_MS` 和 `ER_CONGESTION_DOWN_MS`。
+
+C Core 預設沿用 Original 與固定步行時間。新版實驗以相同角色候選規則及路徑時間模型比較 Fixed-order、EAT、ECT。Experiment 2 使用選定策略比較 Low、High、Burst，並保存每次 Run 的 LED 時間線。舊資料仍可直接重繪。 [實驗方法與指令](exp/README.md) · [Ubuntu VM 驗證結果](verification/verification.md)
+
+### PC 啟動與重現
+
+在專案根目錄執行。
+
+```bash
+make -B -C rpi
+.venv/bin/python -m pip install -r server/requirements.txt -r exp/requirements.txt
+ER_DEMO=1 ./rpi/er-core
+```
+
+在另一個終端機執行，並開啟 `http://127.0.0.1:3000/dashboard`。
+
+```bash
+ER_DEMO=1 .venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 3000
+```
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m pip install playwright==1.65.3
+.venv/bin/python -m playwright install chromium
+.venv/bin/python tests/run_browser.py
+.venv/bin/python exp/exp1/run.py --pilot --config exp/exp1/role-aware.json
+.venv/bin/python exp/exp1/run.py --config exp/exp1/role-aware.json
+.venv/bin/python exp/exp2/run.py --pilot --config exp/exp2/role-aware.json
+.venv/bin/python exp/exp2/run.py --config exp/exp2/role-aware.json
+# 改成 Runner 印出的結果目錄
+.venv/bin/python exp/exp1/analyze.py exp/results/exp1/20261206T180938Z-formal-85f996
+.venv/bin/python exp/exp2/analyze.py exp/results/exp2/20261206T181119Z-formal-b57756
+```
+
+### Raspberry Pi Smoke Test
+
+實體驗證目前為 **NOT RUN**。在 PC 輸入可 SSH 登入的 Pi 帳號與位址，將目前工作目錄的 C 原始碼同步到 Pi 的新目錄。此方式會納入尚未提交的變更。
+
+```bash
+read -r -p 'Pi SSH destination (user@host): ' er_pi
+er_pi_dir="er-command-smoke-$(date +%Y%m%dT%H%M%S)"
+ssh "$er_pi" "mkdir -p ~/$er_pi_dir/rpi"
+tar -C rpi --exclude=er-core --exclude=er-core-gpio -cf - . | ssh "$er_pi" "tar -xf - -C ~/$er_pi_dir/rpi"
+printf 'Pi 工作目錄：~/%s\n' "$er_pi_dir"
+openssl rand -hex 32
+```
+
+在 Pi 切換至上一步印出的目錄，編譯並啟動。兩端以 `read -s` 輸入同一組剛產生的金鑰。開放 TCP 7100 供 PC 存取。
+
+```bash
+sudo apt install build-essential pkg-config
+make -B -C rpi
+read -rs -p 'Core key: ' ER_CORE_KEY; printf '\n'; export ER_CORE_KEY
+ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ./rpi/er-core
+```
+
+在 Pi 另一視窗用 `ss -ltn 'sport = :7100'` 確認監聽。在 PC 專案根目錄啟動 FastAPI，將 Core Host 設為 Pi 的區網 IP。
+
+```bash
+read -r -p 'Pi LAN address: ' ER_CORE_HOST; export ER_CORE_HOST
+read -rs -p 'Core key: ' ER_CORE_KEY; printf '\n'; export ER_CORE_KEY
+ER_DEMO=1 ER_CORE_PORT=7100 .venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 3000
+```
+
+PC 可用 `curl -fsS http://127.0.0.1:3000/api/state/dashboard | .venv/bin/python -c 'import json,sys; s=json.load(sys.stdin); print(s.get("instance")); assert s["online"]'` 確認已讀到 Pi 狀態。開啟 Dashboard 並以展示帳密登入，開始模擬、選取並跟隨一個人物，再用虛擬鍵盤的 B、1、3、5 確認救護車、死神與目標狀態。
+
+### LED GPIO 與獨立測試
+
+需先確認 Pi 型號、gpiochip、三個 line offsets、LED 模組極性、電壓與限流電路。GPIO line offset、BCM 編號與排針位置須按實際設備查核。請使用與既有鍵盤、選配按鈴及其他程式不同的線路。Core 在鍵盤／按鈴之後請求 LED lines，核心會拒絕已占用的輸出。
+
+```bash
+sudo apt install libgpiod-dev gpiod
+make gpio
+gpioinfo
+read -r -p 'LED chip (device path): ' ER_LED_CHIP
+read -r -p 'LED offsets (green,yellow,red): ' ER_LED_LINES
+read -r -p 'Active-low (1=yes, 0=no): ' ER_LED_ACTIVE_LOW
+export ER_LED_CHIP ER_LED_LINES ER_LED_ACTIVE_LOW
+ER_LED_MODE=gpio ./rpi/er-core-gpio --led-test
+```
+
+獨立測試依序亮綠、黃、紅再關閉。完成後可在相同變數下用 `ER_LED_MODE=gpio ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ./rpi/er-core-gpio` 啟動整套 Core。LED 預設停用，PC 可用 `ER_LED_MODE=mock ./rpi/er-core --led-test` 驗證輸出序列。完整接線與實體按鍵、按鈕和 LED 驗收留待硬體整合。

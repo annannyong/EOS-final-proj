@@ -1,0 +1,52 @@
+{
+  "initial": 5,
+  "seconds": 300,
+  "pilot_seeds": [
+    31
+  ],
+  "seeds": [
+    43,
+    77,
+    103
+  ],
+  "strategy": "fixed-order",
+  "burst_window": [
+    60,
+    100
+  ],
+  "schedules": {
+    "low": [
+      [
+        5,
+        300,
+        20
+      ]
+    ],
+    "high": [
+      [
+        5,
+        300,
+        4
+      ]
+    ],
+    "burst": [
+      [
+        5,
+        60,
+        20
+      ],
+      [
+        60,
+        100,
+        2
+      ],
+      [
+        100,
+        300,
+        20
+      ]
+    ]
+  },
+  "timing": "route",
+  "role_aware": true
+}

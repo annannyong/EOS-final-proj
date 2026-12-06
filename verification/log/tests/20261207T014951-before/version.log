@@ -1,0 +1,15 @@
+ M README.md
+ M rpi/scheduler.c
+ M web/dashboard.css
+ M web/dashboard.html
+ M web/dashboard.js
+ M web/floor.js
+?? exp/
+?? tests/browser_case_view.py
+?? tests/run_browser.py
+?? tests/test_experiment.py
+?? verification/
+?? web/case-view.js
+dfefa4efb8a176f6e90047424497683194667df3
+dfefa4efb8a176f6e90047424497683194667df3
+Linux zan-virtual-machine 6.8.0-90-generic #91-Ubuntu SMP PREEMPT_DYNAMIC Tue Nov 18 14:14:30 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux

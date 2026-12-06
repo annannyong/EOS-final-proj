@@ -1,0 +1,7 @@
+PASS exp/results/exp1/20261206T145417Z-pilot-000f1f: 3 cases, complete samples, trace and binary hashes, parseable chart
+PASS exp/results/exp1/20261206T145500Z-formal-713127: 9 cases, complete samples, trace and binary hashes, parseable chart
+PASS exp/results/exp2/20261206T145630Z-pilot-8b7257: 3 cases, complete samples, trace and binary hashes, parseable chart
+PASS exp/results/exp2/20261206T145814Z-formal-783d81: 9 cases, complete samples, trace and binary hashes, parseable chart
+PASS exp/results/exp2/20261206T150046Z-formal-54c654: 9 cases, complete samples, trace and binary hashes, parseable chart
+PASS Experiment 2 formal summary is byte-identical across both runs
+PASS exit=0

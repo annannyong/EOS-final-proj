@@ -11,6 +11,7 @@
 
 enum event_type { NETWORK, BELL, DEMO_BELL, TIMER, KEYPAD_INPUT, KEYPAD_STATUS };
 
+int core_led_level(void);
 void core_start(int timeout_seconds, int walk_seconds, bool demo, int attack_cooldown, int attack_duration);
 void submit_keypad(char key, enum key_action action);
 void submit_keypad_status(enum keypad_status status);

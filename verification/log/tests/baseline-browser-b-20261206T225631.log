@@ -1,0 +1,22 @@
+RUN browser_observation.py
+ER Core listening on 127.0.0.1:48551, ack timeout 30s
+Chromium：九位護理師、十張推床、N09 到床巡房、手機主責醫師、D02 複診步行與回診間通過
+PASS browser_observation.py exit=0
+RUN browser_priority.py
+ER Core listening on 127.0.0.1:46089, ack timeout 30s
+Traceback (most recent call last):
+  File "/tmp/er-baseline.nBZek1Pi/tests/browser_priority.py", line 129, in <module>
+    main()
+  File "/tmp/er-baseline.nBZek1Pi/tests/browser_priority.py", line 106, in main
+    assert moving["from_return"] and moving["origin"] == bay["location"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+FAIL browser_priority.py exit=1
+RUN browser_rescue.py
+ER Core listening on 127.0.0.1:44637, ack timeout 30s
+Chromium：手機檢傷、ER／OR 交接、推床實際移動、重整恢復、床旁確認、醫師手機與 CSV 通過
+PASS browser_rescue.py exit=0
+RUN browser_schedule.py
+ER Core listening on 127.0.0.1:44029, ack timeout 30s
+Chromium: 三種候診表、可設定 Aging、危急重新分流、排程與實際叫號一致，窄螢幕版面通過
+PASS browser_schedule.py exit=0

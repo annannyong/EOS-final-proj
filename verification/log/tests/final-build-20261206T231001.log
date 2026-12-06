@@ -1,0 +1,5 @@
+make: Entering directory '/home/zan/Desktop/EOS-final-proj/rpi'
+cc  -O2 -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread main.c scheduler.c keypad_filter.c  -lm -o er-core
+make: Leaving directory '/home/zan/Desktop/EOS-final-proj/rpi'
+build exit=0
+1fb713cf6bbcf7d2504908871b341e347f2fbab651f23619f3489d34968190f1  rpi/er-core

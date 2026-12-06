@@ -1,0 +1,41 @@
+RUN /tmp/er-baseline.nBZek1Pi
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... FAIL
+test_confirmed_emergency_can_use_the_only_parked_cart (test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart) ... ok
+test_dual_er_beds_and_surgery_through_recovery (test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery) ... ok
+test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources) ... ok
+
+======================================================================
+FAIL: test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 1316, in test_all_trolleys_in_use_until_return_and_started_work_is_protected
+    self.assertEqual(urgent_phone_2.send("/api/patient/help", {})["status"], "queued")
+AssertionError: 'assigned' != 'queued'
+- assigned
++ queued
+
+
+----------------------------------------------------------------------
+Ran 4 tests in 62.286s
+
+FAILED (failures=1)
+targeted exit=1
+RUN /home/zan/Desktop/EOS-final-proj
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... ok
+test_confirmed_emergency_can_use_the_only_parked_cart (test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart) ... ok
+test_dual_er_beds_and_surgery_through_recovery (test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery) ... ok
+test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources) ... FAIL
+
+======================================================================
+FAIL: test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/test_demo.py", line 1068, in test_mixed_load_keeps_phone_cases_and_exclusive_resources
+    self.assertEqual(len(transporting), len(set(transporting)))
+AssertionError: 3 != 2
+
+----------------------------------------------------------------------
+Ran 4 tests in 62.500s
+
+FAILED (failures=1)
+targeted exit=1

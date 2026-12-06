@@ -1,0 +1,18 @@
+ER Core listening on 127.0.0.1:43985, ack timeout 30s
+LED mock: GREEN
+{"sim_ms": 12, "phase": 1, "spawned": 5, "burst_spawned": 0, "led": {"state": "GREEN", "queue": 5, "critical_waiting": 0, "changed_ms": 0, "yellow": 5, "red": 10, "duration_ms": [12, 0, 0]}}
+{"sim_ms": 3704, "phase": 1, "spawned": 5, "burst_spawned": 0, "led": {"state": "YELLOW", "queue": 5, "critical_waiting": 0, "changed_ms": 3628, "yellow": 5, "red": 10, "duration_ms": [3628, 76, 0]}}
+LED mock: YELLOW
+LED mock: GREEN
+{"sim_ms": 14728, "phase": 1, "spawned": 5, "burst_spawned": 0, "led": {"state": "GREEN", "queue": 3, "critical_waiting": 0, "changed_ms": 13660, "yellow": 5, "red": 10, "duration_ms": [4696, 10032, 0]}}
+{"sim_ms": 41972, "phase": 2, "spawned": 11, "burst_spawned": 5, "led": {"state": "GREEN", "queue": 6, "critical_waiting": 0, "changed_ms": 13660, "yellow": 5, "red": 10, "duration_ms": [31940, 10032, 0]}}
+LED mock: RED
+{"sim_ms": 46960, "phase": 2, "spawned": 22, "burst_spawned": 16, "led": {"state": "RED", "queue": 17, "critical_waiting": 0, "changed_ms": 46764, "yellow": 5, "red": 10, "duration_ms": [36732, 10032, 196]}}
+{"sim_ms": 53192, "phase": 3, "spawned": 34, "burst_spawned": 28, "led": {"state": "RED", "queue": 26, "critical_waiting": 0, "changed_ms": 46764, "yellow": 5, "red": 10, "duration_ms": [36732, 10032, 6428]}}
+LED mock: YELLOW
+{"sim_ms": 277412, "phase": 3, "spawned": 35, "burst_spawned": 28, "led": {"state": "YELLOW", "queue": 9, "critical_waiting": 0, "changed_ms": 276808, "yellow": 5, "red": 10, "duration_ms": [36732, 10636, 230044]}}
+{"sim_ms": 340584, "phase": 3, "spawned": 35, "burst_spawned": 28, "led": {"state": "GREEN", "queue": 3, "critical_waiting": 0, "changed_ms": 340584, "yellow": 5, "red": 10, "duration_ms": [36732, 73808, 230044]}}
+PASS H and Drain: peak=26, visits_done=30
+LED mock: GREEN
+LED mock: OFF
+exit=0

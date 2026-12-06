@@ -1,0 +1,22 @@
+RUN browser_care_paths.py
+ER Core listening on 127.0.0.1:48219, ack timeout 30s
+Chromium：暫停後人工接管、急救三方到站、護理師返站與途中改道通過
+PASS browser_care_paths.py exit=0
+RUN browser_case_view.py
+ER Core listening on 127.0.0.1:60593, ack timeout 30s
+Chromium：人物追蹤、事件入口、視角、重連、重設、搶占、資源預留、HUD 與死神目標通過
+PASS browser_case_view.py exit=0
+RUN browser_controller.py
+ER Core listening on 127.0.0.1:35025, ack timeout 30s
+Chromium：16 鍵、虛擬鍵盤、移動中間座標、長按放開、命中同步、暫停及動畫偏好通過
+PASS browser_controller.py exit=0
+RUN browser_priority.py
+ER Core listening on 127.0.0.1:55617, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 129, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_priority.py", line 106, in main
+    assert moving["from_return"] and moving["origin"] == bay["location"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+FAIL browser_priority.py exit=1

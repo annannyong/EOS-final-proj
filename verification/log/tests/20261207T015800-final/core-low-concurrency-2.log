@@ -1,0 +1,24 @@
+['/home/zan/Desktop/EOS-final-proj/.venv/bin/python', '-m', 'unittest', '-v', 'test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected', 'test_demo.DemoTest.test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility', 'test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment', 'test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery', 'test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely', 'test_demo.DemoTest.test_five_transport_crews_and_active_trolley_cannot_be_disabled', 'test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait', 'test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources', 'test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request', 'test_demo.DemoTest.test_preempted_transport_releases_trolley_and_keeps_bed_reservation', 'test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working', 'test_demo.DemoTest.test_rounds_overdue_backup_nurse_and_primary_bedside_review', 'test_demo.DemoTest.test_simulated_timeout_and_bed_pressure', 'test_demo.DemoTest.test_stretcher_need_is_recorded_only_when_simulated_triage_completes', 'test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits', 'test_demo.DemoTest.test_triage_nurse_and_station_held_until_critical_pickup', 'test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated']
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... ok
+test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility (test_demo.DemoTest.test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility) ... ok
+test_controller_attack_waits_for_hit_and_then_for_medical_assessment (test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment) ... ok
+test_dual_er_beds_and_surgery_through_recovery (test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery) ... ok
+test_empty_trolley_parks_before_rescue_and_reassigns_safely (test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely) ... ok
+test_five_transport_crews_and_active_trolley_cannot_be_disabled (test_demo.DemoTest.test_five_transport_crews_and_active_trolley_cannot_be_disabled) ... ok
+test_general_aging_at_120_seconds_and_escalation_preserve_wait (test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait) ... ok
+test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources) ... ok
+test_paused_automatic_bedside_review_yields_to_manual_er_request (test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request) ... ok
+test_preempted_transport_releases_trolley_and_keeps_bed_reservation (test_demo.DemoTest.test_preempted_transport_releases_trolley_and_keeps_bed_reservation) ... ok
+test_reaper_preempts_a_safe_task_when_all_nurses_are_working (test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working) ... ok
+test_rounds_overdue_backup_nurse_and_primary_bedside_review (test_demo.DemoTest.test_rounds_overdue_backup_nurse_and_primary_bedside_review) ... ok
+test_simulated_timeout_and_bed_pressure (test_demo.DemoTest.test_simulated_timeout_and_bed_pressure) ... ok
+test_stretcher_need_is_recorded_only_when_simulated_triage_completes (test_demo.DemoTest.test_stretcher_need_is_recorded_only_when_simulated_triage_completes) ... ok
+test_ten_occupied_trolleys_and_next_patient_waits (test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits) ... ok
+test_triage_nurse_and_station_held_until_critical_pickup (test_demo.DemoTest.test_triage_nurse_and_station_held_until_critical_pickup) ... ok
+test_unanswered_bedside_review_releases_room_and_is_delegated (test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 260.462s
+
+OK
+exit=0

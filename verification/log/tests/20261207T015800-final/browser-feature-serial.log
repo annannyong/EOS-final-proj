@@ -1,0 +1,9 @@
+RUN browser_case_view.py
+ER Core listening on 127.0.0.1:38091, ack timeout 30s
+Chromium：人物追蹤、事件入口、視角、重連、重設、搶占、資源預留、HUD 與死神目標通過
+PASS browser_case_view.py exit=0
+RUN browser_congestion.py
+ER Core listening on 127.0.0.1:41961, ack timeout 30s
+Chromium: responsive controls, Scenario H, congestion LED and Drain PASS
+PASS browser_congestion.py exit=0
+exit=0

@@ -1,0 +1,100 @@
+make: Entering directory '/tmp/er-baseline.nBZek1Pi/rpi'
+cc  -O2 -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread main.c scheduler.c keypad_filter.c  -lm -o er-core
+make: Leaving directory '/tmp/er-baseline.nBZek1Pi/rpi'
+build exit=0
+test_ack_timer_rejects_old_assignment (test_demo.DemoTest.test_ack_timer_rejects_old_assignment) ... ok
+test_all_trolleys_in_use_until_return_and_started_work_is_protected (test_demo.DemoTest.test_all_trolleys_in_use_until_return_and_started_work_is_protected) ... ok
+test_automatic_resuscitation_pause_and_speed (test_demo.DemoTest.test_automatic_resuscitation_pause_and_speed) ... ok
+test_called_patient_location_and_complete_visit (test_demo.DemoTest.test_called_patient_location_and_complete_visit) ... ok
+test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility (test_demo.DemoTest.test_clinic_forecast_shares_p_s_priority_and_preserves_er_eligibility) ... ok
+test_clinic_forecast_updates_over_websocket_without_pinning_patients (test_demo.DemoTest.test_clinic_forecast_updates_over_websocket_without_pinning_patients) ... ok
+test_confirmed_emergency_can_use_the_only_parked_cart (test_demo.DemoTest.test_confirmed_emergency_can_use_the_only_parked_cart) ... ok
+test_controller_attack_waits_for_hit_and_then_for_medical_assessment (test_demo.DemoTest.test_controller_attack_waits_for_hit_and_then_for_medical_assessment) ... ok
+test_controller_deterioration_waits_for_current_transport_handoff (test_demo.DemoTest.test_controller_deterioration_waits_for_current_transport_handoff) ... ok
+test_dashboard_emergency_retains_source_and_needs_assessment (test_demo.DemoTest.test_dashboard_emergency_retains_source_and_needs_assessment) ... ok
+test_dual_er_beds_and_surgery_through_recovery (test_demo.DemoTest.test_dual_er_beds_and_surgery_through_recovery) ... ok
+test_emergency_prefers_nearby_returning_nurse_over_station_preference (test_demo.DemoTest.test_emergency_prefers_nearby_returning_nurse_over_station_preference) ... ok
+test_emergency_suspends_and_resumes_in_progress_round (test_demo.DemoTest.test_emergency_suspends_and_resumes_in_progress_round) ... ok
+test_empty_trolley_parks_before_rescue_and_reassigns_safely (test_demo.DemoTest.test_empty_trolley_parks_before_rescue_and_reassigns_safely) ... ok
+test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease (test_demo.DemoTest.test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease) ... ok
+test_er_strict_priority_uses_entry_time_and_reserves_on_release (test_demo.DemoTest.test_er_strict_priority_uses_entry_time_and_reserves_on_release) ... ok
+test_five_transport_crews_and_active_trolley_cannot_be_disabled (test_demo.DemoTest.test_five_transport_crews_and_active_trolley_cannot_be_disabled) ... ok
+test_full_beds_and_next_patient_allocated_on_release (test_demo.DemoTest.test_full_beds_and_next_patient_allocated_on_release) ... ok
+test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport (test_demo.DemoTest.test_full_er_keeps_p0_ahead_of_two_sos_and_preserves_loaded_transport) ... ok
+test_general_aging_at_120_seconds_and_escalation_preserve_wait (test_demo.DemoTest.test_general_aging_at_120_seconds_and_escalation_preserve_wait) ... ok
+test_keypad_hold_bounds_sources_and_special_events (test_demo.DemoTest.test_keypad_hold_bounds_sources_and_special_events) ... ok
+test_link_loss_refuses_to_confirm_and_resynchronizes (test_demo.DemoTest.test_link_loss_refuses_to_confirm_and_resynchronizes) ... ok
+test_mixed_load_keeps_phone_cases_and_exclusive_resources (test_demo.DemoTest.test_mixed_load_keeps_phone_cases_and_exclusive_resources) ... ok
+test_nursing_and_consultation_can_complete_independently (test_demo.DemoTest.test_nursing_and_consultation_can_complete_independently) ... ok
+test_nursing_help_and_repeat_crisis_hold_bed_until_pickup (test_demo.DemoTest.test_nursing_help_and_repeat_crisis_hold_bed_until_pickup) ... ok
+test_paused_automatic_bedside_review_yields_to_manual_er_request (test_demo.DemoTest.test_paused_automatic_bedside_review_yields_to_manual_er_request) ... ok
+test_paused_phone_aid_survives_scene_reset_and_resumes (test_demo.DemoTest.test_paused_phone_aid_survives_scene_reset_and_resumes) ... ok
+test_phone_and_system_patients_share_automatic_workflow (test_demo.DemoTest.test_phone_and_system_patients_share_automatic_workflow) ... ok
+test_preempted_transport_releases_trolley_and_keeps_bed_reservation (test_demo.DemoTest.test_preempted_transport_releases_trolley_and_keeps_bed_reservation) ... ok
+test_preemption_busy_queue_and_first_in_first_out (test_demo.DemoTest.test_preemption_busy_queue_and_first_in_first_out) ... ok
+test_reaper_escalates_supine_patient_using_original_cart (test_demo.DemoTest.test_reaper_escalates_supine_patient_using_original_cart) ... ok
+test_reaper_preempts_a_safe_task_when_all_nurses_are_working (test_demo.DemoTest.test_reaper_preempts_a_safe_task_when_all_nurses_are_working) ... ok
+test_registered_patient_help_and_duplicate_staff (test_demo.DemoTest.test_registered_patient_help_and_duplicate_staff) ... ok
+test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it) ... ERROR
+test_rounds_overdue_backup_nurse_and_primary_bedside_review (test_demo.DemoTest.test_rounds_overdue_backup_nurse_and_primary_bedside_review) ... FAIL
+test_simulated_competition_preserves_phone_and_bell (test_demo.DemoTest.test_simulated_competition_preserves_phone_and_bell) ... ok
+test_simulated_site_bell_requires_arrival_before_linking (test_demo.DemoTest.test_simulated_site_bell_requires_arrival_before_linking) ... ok
+test_simulated_timeout_and_bed_pressure (test_demo.DemoTest.test_simulated_timeout_and_bed_pressure) ... ok
+test_simulation_seed_and_reset_preserve_mobile_session (test_demo.DemoTest.test_simulation_seed_and_reset_preserve_mobile_session) ... ok
+test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions) ... FAIL
+test_stretcher_need_is_recorded_only_when_simulated_triage_completes (test_demo.DemoTest.test_stretcher_need_is_recorded_only_when_simulated_triage_completes) ... ok
+test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed (test_demo.DemoTest.test_supine_cart_stays_with_patient_through_consultation_and_fixed_bed) ... ok
+test_surgery_urgency_precedes_entry_time_without_aging (test_demo.DemoTest.test_surgery_urgency_precedes_entry_time_without_aging) ... ok
+test_ten_occupied_trolleys_and_next_patient_waits (test_demo.DemoTest.test_ten_occupied_trolleys_and_next_patient_waits) ... ok
+test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack (test_demo.DemoTest.test_transport_checks_both_arrivals_and_starts_nurse_return_at_rack) ... ok
+test_triage_lock_and_duplicate_transport_from_two_phones (test_demo.DemoTest.test_triage_lock_and_duplicate_transport_from_two_phones) ... ok
+test_triage_nurse_and_station_held_until_critical_pickup (test_demo.DemoTest.test_triage_nurse_and_station_held_until_critical_pickup) ... ok
+test_triage_priority_and_longer_current_wait (test_demo.DemoTest.test_triage_priority_and_longer_current_wait) ... ok
+test_twenty_registrations_and_two_triage_walks (test_demo.DemoTest.test_twenty_registrations_and_two_triage_walks) ... ok
+test_unanswered_bedside_review_releases_room_and_is_delegated (test_demo.DemoTest.test_unanswered_bedside_review_releases_room_and_is_delegated) ... ok
+test_waiting_round_can_assess_and_handoff_the_same_trolley (test_demo.DemoTest.test_waiting_round_can_assess_and_handoff_the_same_trolley) ... ok
+test_matrix_debounce_repeat_ghosting_and_scheduler_queue (test_keypad.KeypadTest.test_matrix_debounce_repeat_ghosting_and_scheduler_queue) ... ok
+
+======================================================================
+ERROR: test_review_can_pause_an_ordinary_consultation_and_resume_it (test_demo.DemoTest.test_review_can_pause_an_ordinary_consultation_and_resume_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 802, in test_review_can_pause_an_ordinary_consultation_and_resume_it
+    self.wait_for_dashboard(lambda s: any(m["id"] == "D01" and m["suspended_patient_id"] == consultation["id"]
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 1657, in wait_for_dashboard
+    if test(snapshot):
+       ^^^^^^^^^^^^^^
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 803, in <lambda>
+    for m in s["staff"]), timeout=20)
+             ~^^^^^^^^^
+KeyError: 'staff'
+
+======================================================================
+FAIL: test_rounds_overdue_backup_nurse_and_primary_bedside_review (test_demo.DemoTest.test_rounds_overdue_backup_nurse_and_primary_bedside_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 696, in test_rounds_overdue_backup_nurse_and_primary_bedside_review
+    self.action(a, "complete", assessment="review")
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 147, in action
+    return (client or self.staff).send(f"/api/staff/task/{task['id']}", {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 44, in send
+    raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
+AssertionError: /api/staff/task/176: expected 200, got 503: {'detail': 'RPi 連線中斷，操作尚未確認。'}
+
+======================================================================
+FAIL: test_staff_takeover_freezes_auto_work_but_allows_manual_actions (test_demo.DemoTest.test_staff_takeover_freezes_auto_work_but_allows_manual_actions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 1834, in test_staff_takeover_freezes_auto_work_but_allows_manual_actions
+    state = self.wait_for_dashboard(lambda state: any(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/er-baseline.nBZek1Pi/tests/test_demo.py", line 1660, in wait_for_dashboard
+    self.fail("Dashboard did not reach the expected state")
+AssertionError: Dashboard did not reach the expected state
+
+----------------------------------------------------------------------
+Ran 52 tests in 750.198s
+
+FAILED (failures=2, errors=1)
+unittest exit=1

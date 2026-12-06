@@ -1,0 +1,838 @@
+RUN browser_case_view.py
+ER Core listening on 127.0.0.1:41879, ack timeout 30s
+Traceback (most recent call last):
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 110, in <module>
+    main()
+  File "/home/zan/Desktop/EOS-final-proj/tests/browser_case_view.py", line 97, in main
+    expect(reserved).to_be_visible()
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 14844, in to_be_visible
+    self._sync(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 869, in to_be_visible
+    await self._expect_impl(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/home/zan/Desktop/EOS-final-proj/.venv/lib/python3.12/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to be visible
+Actual value: None
+Error: element(s) not found 
+Call log:
+  - Expect "to_be_visible" locator("[data-care-slot=\"ER01\"][data-status=\"reserved\"]") with timeout 5000ms
+  - waiting for locator("[data-care-slot=\"ER01\"][data-status=\"reserved\"]")
+
+Aria snapshot:
+- banner:
+  - link "ER Command 急診掛號與即時調度":
+    - /url: /dashboard
+  - navigation "入口":
+    - link "病患入口 ↗":
+      - /url: /patient
+    - link "醫護入口 ↗":
+      - /url: /staff
+    - link "診間排程 ↓":
+      - /url: "#clinic-schedule"
+    - link "模擬控制 ↓":
+      - /url: "#simulation"
+  - status: ●RPi 已連線
+- main:
+  - heading "急診即時調度" [level=1]
+  - paragraph: 從到院、檢傷到診療與留觀，追蹤每一次調度。
+  - text: 等待檢傷
+  - strong: "1"
+  - text: 一般坐姿候診
+  - strong: "0"
+  - text: 臥床候診
+  - strong: "0"
+  - text: 等待推床／臥床位
+  - strong: "0"
+  - text: 等待急救
+  - strong: "0"
+  - text: 空閒推床
+  - strong: "9"
+  - text: 病患占用推床
+  - strong: "0"
+  - text: 轉送及歸還推床
+  - strong: "1"
+  - text: 使用中診間
+  - strong: 0 / 3
+  - text: 系統產生病患
+  - strong: "8"
+  - text: 手機掛號病患
+  - strong: "0"
+  - text: 進行中求助
+  - strong: "0"
+  - text: 可用床位
+  - strong: 9 / 10
+  - region "急診平面圖":
+    - heading "急診平面圖" [level=2]
+    - text: 醫師 護理師 手機病患 模擬病患 追蹤人物
+    - combobox "追蹤人物": 死神
+    - button "選取"
+    - text: 視角
+    - combobox "視角":
+      - option "全院"
+      - option "聚焦" [selected]
+      - option "跟隨"
+    - button "取消追蹤"
+    - status
+    - text: 救護車入口
+    - heading "一般坐姿候診 A" [level=3]
+    - paragraph: 2 位等候
+    - heading "診療室 1" [level=3]
+    - paragraph: D01｜可用
+    - heading "診療室 2" [level=3]
+    - paragraph: D02｜可用
+    - heading "診療室 3" [level=3]
+    - paragraph: D03｜可用
+    - heading "急救室" [level=3]
+    - paragraph: 兩床分開管理
+    - text: ER01 已抵達 ER02 可用
+    - heading "等候檢傷／加候區" [level=3]
+    - heading "急診掛號入口" [level=3]
+    - link "手機掛號 ↗":
+      - /url: /patient
+    - text: 急診入口 離院出口
+    - heading "檢傷區" [level=3]
+    - text: 1 位在候診區等叫號 TR01 S07 TR02 —
+    - heading "護理站" [level=3]
+    - text: 6 位護理師可派工
+    - heading "推床停放區" [level=3]
+    - text: T01 T02 T03 T04 T05 T06 T07 T08 T09 T10
+    - heading "觀察病床" [level=3]
+    - strong: B01
+    - text: 已入住 · S03
+    - strong: B02
+    - text: 可用
+    - strong: B03
+    - text: 可用
+    - strong: B04
+    - text: 可用
+    - strong: B05
+    - text: 可用
+    - strong: B06
+    - text: 可用
+    - strong: B07
+    - text: 可用
+    - strong: B08
+    - text: 可用
+    - strong: B09
+    - text: 可用
+    - strong: B10
+    - text: 可用
+    - heading "醫師待命區" [level=3]
+    - heading "臥床候診" [level=3]
+    - text: W01 空位 W02 空位 W03 空位 W04 空位 W05 空位 W06 空位 W07 空位 W08 空位 W09 空位 W10 空位
+    - heading "手術室 OR01" [level=3]
+    - paragraph: 待命
+    - text: OR01 可用 CP01 CP02 CP03
+    - status: 2× >>
+    - status: 死神巡遊模式
+    - region "人物動態":
+      - paragraph:
+        - strong: 死神
+        - text: · 巡遊 · 位置 平面圖 (80.3, 72.1)
+    - text: N03｜歸還空床｜S03｜B01 動畫
+    - combobox "動畫":
+      - option "完整動畫" [selected]
+      - option "跟隨系統"
+      - option "減少動畫"
+    - text: 步行動畫 6 秒
+  - complementary "排程與事件":
+    - heading "護理任務" [level=2]
+    - text: "3"
+    - heading "Ready Queue 0" [level=3]
+    - paragraph: 目前沒有等待派工的任務
+    - heading "進行中／待接單 3" [level=3]
+    - article:
+      - heading "P0・S06｜醫療支援" [level=4]
+      - text: 系統・自動執行
+      - paragraph: 急救床 ER01｜N07
+      - text: 前往中
+      - button "S06"
+      - button "N07"
+    - article:
+      - heading "S07｜檢傷" [level=4]
+      - text: 系統・自動執行
+      - paragraph: 檢傷站 TR01｜N01
+      - text: 已叫號・前往檢傷
+      - button "S07"
+      - button "N01"
+    - article:
+      - heading "S03｜推床" [level=4]
+      - text: 系統・自動執行
+      - paragraph: 診療室 3 → B01｜N03
+      - text: 歸還空床
+      - button "S03"
+      - button "N03"
+    - heading "等待資源 0" [level=3]
+    - paragraph: 目前沒有等待診間或病床的案件
+    - heading "事件紀錄" [level=2]
+    - text: WebSocket 已連線
+    - list:
+      - listitem:
+        - time: 23:01:43
+        - text: 已建立緊急救援展示情境
+      - listitem:
+        - time: 23:01:43
+        - text: S08 掛號｜急診入口
+        - button "S08"
+      - listitem:
+        - time: 23:01:42
+        - text: 檢傷叫號 S07｜N01 與病患前往 TR01
+        - button "S07"
+        - button "N01"
+      - listitem:
+        - time: 23:01:42
+        - text: "N01 已接單並出發｜任務 #28"
+        - button "N01"
+        - button "S07"
+      - listitem:
+        - time: 23:01:42
+        - text: "檢傷 #28 指派給 N01"
+        - button "N01"
+        - button "S07"
+      - listitem:
+        - time: 23:01:42
+        - text: S07｜檢傷站 TR01｜檢傷
+        - button "S07"
+      - listitem:
+        - time: 23:01:42
+        - text: N03 確認 S03 入住 B01｜護理師歸還 T02
+        - button "N03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:41
+        - text: N04 已歸還 T01｜可派工
+        - button "N04"
+      - listitem:
+        - time: 23:01:39
+        - text: "N07 已接單並出發｜任務 #27"
+        - button "N07"
+        - button "S06"
+      - listitem:
+        - time: 23:01:39
+        - text: S07 掛號｜急診入口
+        - button "S07"
+      - listitem:
+        - time: 23:01:38
+        - text: N03 以 T02 接到 S03｜前往 B01
+        - button "N03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:38
+        - text: D01 完成 S04 診療｜離院
+        - button "D01"
+      - listitem:
+        - time: 23:01:38
+        - text: "醫療支援 #27 指派給 N07"
+        - button "N07"
+        - button "S06"
+      - listitem:
+        - time: 23:01:38
+        - text: S06｜急救床 ER01｜醫療支援
+        - button "S06"
+      - listitem:
+        - time: 23:01:38
+        - text: N04 確認 S06 抵達 ER01｜護理師歸還 T01
+        - button "N04"
+        - button "S06"
+      - listitem:
+        - time: 23:01:38
+        - text: S06 已交接至 ER01
+        - button "S06"
+      - listitem:
+        - time: 23:01:38
+        - text: D02 完成 S05 診療｜離院
+        - button "D02"
+      - listitem:
+        - time: 23:01:37
+        - text: 控制器 死神切換自動巡遊
+        - button "死神"
+      - listitem:
+        - time: 23:01:37
+        - text: 控制器 Virtual Keypad 按鍵 7
+        - button "死神"
+      - listitem:
+        - time: 23:01:34
+        - text: N04 以 T01 接到 S06｜前往 ER01
+        - button "N04"
+        - button "S06"
+      - listitem:
+        - time: 23:01:34
+        - text: 控制器 死神鎖定並追蹤 S03
+        - button "S03"
+      - listitem:
+        - time: 23:01:34
+        - text: 控制器 Virtual Keypad 按鍵 5
+        - button "死神"
+      - listitem:
+        - time: 23:01:32
+        - text: "N03 已接單並出發｜任務 #26"
+        - button "N03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:31
+        - text: "推床 #26 指派給 N03"
+        - button "N03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:31
+        - text: B01 已為 S03 預留
+        - button "S03"
+      - listitem:
+        - time: 23:01:31
+        - text: S03｜診療室 3｜推床
+        - button "S03"
+      - listitem:
+        - time: 23:01:31
+        - text: D03 完成 S03 診療｜等待病床
+        - button "D03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:30
+        - text: D01 開始診療 S04
+        - button "D01"
+      - listitem:
+        - time: 23:01:30
+        - text: D02 開始診療 S05
+        - button "D02"
+      - listitem:
+        - time: 23:01:28
+        - text: "N04 已接單並出發｜任務 #25"
+        - button "N04"
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: "推床 #25 指派給 N04"
+        - button "N04"
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: ER01 已為 S06 預留
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: 支援 D04 前往急救床 ER01支援｜S06
+        - button "D04"
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: S06｜檢傷區｜推床
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: S06 確認需要急救｜等待急救床
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: S06 檢傷更新為第 1 級
+        - button "S06"
+      - listitem:
+        - time: 23:01:27
+        - text: 叫號 S04｜請至診療室 1
+      - listitem:
+        - time: 23:01:27
+        - text: D01 完成 S02 診療｜離院
+        - button "D01"
+      - listitem:
+        - time: 23:01:27
+        - text: 叫號 S05｜請至診療室 2
+      - listitem:
+        - time: 23:01:27
+        - text: D02 完成 S01 診療｜離院
+        - button "D02"
+      - listitem:
+        - time: 23:01:24
+        - text: "N01 完成檢傷｜任務 #24"
+        - button "N01"
+      - listitem:
+        - time: 23:01:24
+        - text: S05 檢傷更新為第 4 級
+      - listitem:
+        - time: 23:01:23
+        - text: S06 掛號｜救護車入口
+        - button "S06"
+      - listitem:
+        - time: 23:01:23
+        - text: 救護車 救護車抵達｜S06
+        - button "S06"
+      - listitem:
+        - time: 23:01:23
+        - text: D03 開始診療 S03
+        - button "D03"
+        - button "S03"
+      - listitem:
+        - time: 23:01:23
+        - text: N01 開始檢傷 S05
+        - button "N01"
+      - listitem:
+        - time: 23:01:23
+        - text: "N01 已確認抵達檢傷站 TR01｜任務 #24"
+        - button "N01"
+      - listitem:
+        - time: 23:01:22
+        - text: 控制器 選擇 S01 為目標
+        - button "死神"
+      - listitem:
+        - time: 23:01:22
+        - text: 控制器 Virtual Keypad 按鍵 3
+        - button "死神"
+      - listitem:
+        - time: 23:01:20
+        - text: "N02 完成檢傷｜任務 #23"
+        - button "N02"
+      - listitem:
+        - time: 23:01:20
+        - text: S04 檢傷更新為第 5 級
+      - listitem:
+        - time: 23:01:20
+        - text: 檢傷叫號 S05｜N01 與病患前往 TR01
+        - button "N01"
+      - listitem:
+        - time: 23:01:20
+        - text: "N01 已接單並出發｜任務 #24"
+        - button "N01"
+      - listitem:
+        - time: 23:01:20
+        - text: "檢傷 #24 指派給 N01"
+        - button "N01"
+      - listitem:
+        - time: 23:01:20
+        - text: S05｜檢傷站 TR01｜檢傷
+      - listitem:
+        - time: 23:01:20
+        - text: 叫號 S03｜請至診療室 3
+        - button "S03"
+      - listitem:
+        - time: 23:01:20
+        - text: "N01 完成檢傷｜任務 #22"
+        - button "N01"
+        - button "S03"
+      - listitem:
+        - time: 23:01:20
+        - text: S03 檢傷更新為第 4 級
+        - button "S03"
+      - listitem:
+        - time: 23:01:19
+        - text: D01 開始診療 S02
+        - button "D01"
+      - listitem:
+        - time: 23:01:19
+        - text: N02 開始檢傷 S04
+        - button "N02"
+  - region "即時診間排程":
+    - heading "即時診間排程" [level=2]
+    - text: 一般 0・急救 0・手術 0
+    - article:
+      - heading "R1 診療室 1" [level=3]:
+        - strong: R1
+        - text: 診療室 1
+      - text: D01 可診療 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 59.1%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "R2 診療室 2" [level=3]:
+        - strong: R2
+        - text: 診療室 2
+      - text: D02 可診療 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 59.1%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "R3 診療室 3" [level=3]:
+        - strong: R3
+        - text: 診療室 3
+      - text: D03 可診療 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 49.7%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "ER01 急救床 ER01" [level=3]:
+        - strong: ER01
+        - text: 急救床 ER01
+      - text: D04 等候護理支援 正式分配
+      - strong: S06
+      - text: 已抵達
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 43.8%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "ER02 急救床 ER02" [level=3]:
+        - strong: ER02
+        - text: 急救床 ER02
+      - text: D05 待命 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - article:
+      - heading "OR01 手術室 OR01" [level=3]:
+        - strong: OR01
+        - text: 手術室 OR01
+      - text: D06 待命 目前病患
+      - strong: —
+      - term: 診療時間
+      - definition: —
+      - term: 預計候診
+      - definition: 0 人
+      - term: 使用率
+      - definition: 0.0%
+      - term: 預計下一位
+      - definition: —
+    - heading "一般診間候診佇列" [level=3]
+    - paragraph: 每 60 個模擬秒提升一級，最高優先權 2。
+    - region "一般診間候診佇列":
+      - table "一般診間候診佇列":
+        - rowgroup:
+          - row "順位 病患 檢傷等級 動態優先權 Aging 提升 本次候診 預計診間":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "檢傷等級"
+            - columnheader "動態優先權"
+            - columnheader "Aging 提升"
+            - columnheader "本次候診"
+            - columnheader "預計診間"
+        - rowgroup:
+          - row "目前沒有一般候診病患":
+            - cell "目前沒有一般候診病患"
+    - heading "急救等待佇列" [level=3]
+    - region "急救等待佇列":
+      - table "急救等待佇列":
+        - rowgroup:
+          - row "順位 病患 危急程度 急救資源等待 緊急轉送狀態 預計急救床":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "危急程度"
+            - columnheader "急救資源等待"
+            - columnheader "緊急轉送狀態"
+            - columnheader "預計急救床"
+        - rowgroup:
+          - row "目前沒有等待急救的病患":
+            - cell "目前沒有等待急救的病患"
+    - heading "手術等待佇列" [level=3]
+    - region "手術等待佇列":
+      - table "手術等待佇列":
+        - rowgroup:
+          - row "順位 病患 手術緊急程度 手術資源等待 手術室狀態":
+            - columnheader "順位"
+            - columnheader "病患"
+            - columnheader "手術緊急程度"
+            - columnheader "手術資源等待"
+            - columnheader "手術室狀態"
+        - rowgroup:
+          - row "目前沒有等待手術的病患":
+            - cell "目前沒有等待手術的病患"
+  - region "留觀照護監控":
+    - heading "留觀照護監控" [level=2]
+    - text: 巡房 0・等待或進行複診 0
+    - region "留觀照護監控":
+      - table "留觀照護監控":
+        - rowgroup:
+          - row "床位 病患 留觀／病況 醫護 已留觀 巡房 處置進度":
+            - columnheader "床位"
+            - columnheader "病患"
+            - columnheader "留觀／病況"
+            - columnheader "醫護"
+            - columnheader "已留觀"
+            - columnheader "巡房"
+            - columnheader "處置進度"
+        - rowgroup:
+          - row "B01 S03 第 4 級 一般留觀 穩定 D03 護理 — 00:03 下次 00:26 尚未巡房 —":
+            - rowheader "B01"
+            - cell "S03 第 4 級"
+            - cell "一般留觀 穩定"
+            - cell "D03 護理 —"
+            - cell "00:03"
+            - cell "下次 00:26 尚未巡房"
+            - cell "—"
+          - row "B02 可用":
+            - rowheader "B02"
+            - cell "可用"
+          - row "B03 可用":
+            - rowheader "B03"
+            - cell "可用"
+          - row "B04 可用":
+            - rowheader "B04"
+            - cell "可用"
+          - row "B05 可用":
+            - rowheader "B05"
+            - cell "可用"
+          - row "B06 可用":
+            - rowheader "B06"
+            - cell "可用"
+          - row "B07 可用":
+            - rowheader "B07"
+            - cell "可用"
+          - row "B08 可用":
+            - rowheader "B08"
+            - cell "可用"
+          - row "B09 可用":
+            - rowheader "B09"
+            - cell "可用"
+          - row "B10 可用":
+            - rowheader "B10"
+            - cell "可用"
+    - article:
+      - heading "巡房派工" [level=3]
+      - paragraph: 目前沒有巡房任務
+    - article:
+      - heading "複診任務" [level=3]
+      - paragraph: 目前沒有複診任務
+    - article:
+      - heading "醫師工作與位置" [level=3]
+      - paragraph: D01・待命・診療室 1 D02・待命・診療室 2 D03・待命・診療室 3 D04・已交接・等待急救・急救床 ER01 D05・待命・醫師待命區 D06・待命・醫師待命區
+  - region "緊急事件監控":
+    - heading "緊急事件監控" [level=2]
+    - text: 1 件事件
+    - article:
+      - 'heading "事件 #2・S06" [level=3]'
+      - text: 已交接・等待急救
+      - paragraph: 系統・檢傷區・第 1 級・優先權 0
+      - paragraph: 等待 16 秒・回應 — ・N04・T01・急救床 ER01
+      - list:
+        - listitem:
+          - text: 收到求助
+          - time: +0.0 秒
+        - listitem:
+          - text: 完成評估
+          - time: +0.0 秒
+        - listitem:
+          - text: 預留急救床
+          - time: +0.0 秒
+        - listitem:
+          - text: 轉送 ER
+          - time: +7.1 秒
+  - region "檢傷站與留觀床排程":
+    - heading "檢傷站與留觀床排程" [level=2]
+    - article:
+      - heading "TR01・前往中" [level=3]
+      - paragraph: N01・S07 ・已執行 0 秒・使用率 36.8% ・共用候診 1 人・下一位 S08
+    - article:
+      - heading "TR02・可用" [level=3]
+      - paragraph: —・— ・已執行 0 秒・使用率 21.5% ・共用候診 1 人・下一位 —
+    - article:
+      - heading "留觀候床 0 人" [level=3]
+      - paragraph: 目前沒有候床病患
+  - region "暫停任務佇列":
+    - heading "暫停任務佇列" [level=2]
+    - paragraph: 目前沒有暫停的任務。
+  - group:
+    - text: 實體控制器／死神控制
+    - button "1 召喚死神"
+    - button "2 向上移動"
+    - button "3 切換目標"
+    - button "A 揮刀攻擊"
+    - button "4 向左移動"
+    - button "5 鎖定追蹤"
+    - button "6 向右移動"
+    - button "B 救護車抵達"
+    - button "7 切換巡遊"
+    - button "8 向下移動"
+    - button "9 隱藏死神"
+    - button "C 多人求助"
+    - button "* 降低倍速"
+    - button "0 暫停／繼續"
+    - button "# 提高倍速"
+    - button "D 留觀惡化"
+    - checkbox "開啟 PC 鍵盤控制"
+    - text: 開啟 PC 鍵盤控制
+    - paragraph: GPIO 鍵盤 未啟用｜最近按鍵 7・Virtual Keypad
+    - paragraph: 自動巡遊｜目標 —｜冷卻 0.0 秒｜2× 執行中
+    - status: 已開啟巡遊｜最近攻擊 待操作
+    - paragraph: 揮刀 0 次｜命中 0 次｜惡化 0 人｜平均護理反應 —｜待完成 0 人｜已處置 0 人
+  - region "自動模擬":
+    - heading "自動模擬" [level=2]
+    - text: 執行中 · 8 位到院 護理師
+    - spinbutton "護理師": "9"
+    - text: 一般診療醫師
+    - spinbutton "一般診療醫師": "3"
+    - text: 急救床與醫師
+    - spinbutton "急救床與醫師": "2"
+    - text: 檢傷站
+    - spinbutton "檢傷站": "2"
+    - text: 留觀病床
+    - spinbutton "留觀病床": "10"
+    - text: 移動推床
+    - spinbutton "移動推床": "10"
+    - button "套用資源配置"
+    - text: 指定病患
+    - combobox "指定病患":
+      - option "S03" [selected]
+      - option "S06"
+      - option "S07"
+      - option "S08"
+    - button "觸發緊急求助"
+    - group: 留觀參數與展示情境
+    - text: Random Seed
+    - spinbutton "Random Seed": "43"
+    - text: 初始病患
+    - spinbutton "初始病患": "5"
+    - text: 到院間隔（秒）
+    - spinbutton "到院間隔（秒）": "30"
+    - text: 模擬速度
+    - combobox "模擬速度":
+      - option "1×"
+      - option "2×" [selected]
+      - option "3×"
+      - option "4×"
+    - button "開始" [disabled]
+    - button "暫停"
+    - button "套用間隔／速度"
+    - button "重設模擬場景"
+    - text: 一般候診 Aging 間隔（秒）
+    - spinbutton "一般候診 Aging 間隔（秒）": "60"
+    - button "套用 Aging 間隔"
+    - button "救護車抵達"
+    - button "同時求助與搶占"
+    - button "接單逾時"
+    - button "床位壓力"
+    - button "A・正常運作"
+    - button "B・自行到院危急"
+    - button "C・手機求助與搶占"
+    - button "D・多重危急事件"
+    - button "E・急救至術後留觀"
+    - button "F・資源不足"
+    - button "G・不可搶占"
+  - region "資源與績效":
+    - heading "資源與績效" [level=2]
+    - button "匯出 CSV"
+    - text: 護理師
+    - meter "護理師使用率"
+    - strong: 16.2%
+    - text: 醫師
+    - meter "醫師使用率"
+    - strong: 35.3%
+    - text: 急救床
+    - meter "急救床使用率"
+    - strong: 21.9%
+    - text: 手術室
+    - meter "手術室使用率"
+    - strong: 0.0%
+    - text: 留觀病床
+    - meter "留觀病床使用率"
+    - strong: 3.5%
+    - text: 移動推床
+    - meter "移動推床使用率"
+    - strong: 7.1%
+    - term: 系統生成
+    - definition: "8"
+    - term: 手機掛號
+    - definition: "0"
+    - term: 完成診療人數
+    - definition: "5"
+    - term: 完成病患數
+    - definition: "4"
+    - term: 一般候診平均時間
+    - definition: 4.1 秒
+    - term: 一般候診最長時間
+    - definition: 14.2 秒
+    - term: 第 1 級平均候診
+    - definition: —
+    - term: 第 2 級平均候診
+    - definition: —
+    - term: 第 3 級平均候診
+    - definition: 0.0 秒
+    - term: 第 4 級平均候診
+    - definition: 3.0 秒
+    - term: 第 5 級平均候診
+    - definition: 7.1 秒
+    - term: 緊急求助平均回應
+    - definition: —
+    - term: 最大回應時間
+    - definition: 0.0 秒
+    - term: 急救床預留至接人
+    - definition: 7.1 秒
+    - term: 巡房完成
+    - definition: "0"
+    - term: 巡房逾時
+    - definition: "0"
+    - term: 平均巡房延遲
+    - definition: —
+    - term: 醫師複診完成
+    - definition: "0"
+    - term: 平均複診反應
+    - definition: —
+    - term: 醫師任務暫停
+    - definition: "0"
+    - term: 醫師任務恢復
+    - definition: "0"
+    - term: 暫停叫號累計
+    - definition: 0.0 秒
+    - term: 留觀再急救
+    - definition: "0"
+    - term: 一般留觀平均時間
+    - definition: —
+    - term: 術後留觀平均時間
+    - definition: —
+    - term: 急救資源平均等待
+    - definition: 0.0 秒
+    - term: 手術資源平均等待
+    - definition: —
+    - term: 搶占次數
+    - definition: "0"
+    - term: 暫停任務數
+    - definition: "0"
+    - term: 恢復任務數
+    - definition: "0"
+    - term: 逾時改派次數
+    - definition: "0"
+    - term: 真實經過時間
+    - definition: 37.7 秒
+    - term: 模擬經過時間
+    - definition: 71.4 秒
+    - term: 出院吞吐量
+    - definition: 6.37 人／實際分鐘
+  - region "任務時間軸":
+    - heading "任務時間軸" [level=2]
+    - text: 排隊／待接單 前往 處理 33 秒前 現在
+    - strong: "N03 · #26"
+    - text: S03
+    - strong: "N07 · #27"
+    - text: S06
+    - strong: "N01 · #28"
+    - text: S07
+    - strong: "N04 · #25"
+    - text: S06
+    - strong: "N01 · #24"
+    - text: S05
+    - strong: "N02 · #23"
+    - text: S04
+    - strong: "N01 · #22"
+    - text: S03
+    - strong: "N02 · #21"
+    - text: S02
+    - strong: "N01 · #20"
+    - text: S01
+FAIL browser_case_view.py exit=1
