@@ -48,19 +48,61 @@ static void check_filter(void)
     assert(count == start + 1 && events[start].key == '5');
 }
 
+
+static char reply[REPLY_SIZE];
+
+static void core_request(const char *request)
+{
+    char command[LINE_SIZE];
+    snprintf(command, sizeof(command), "%s", request);
+    submit_event(NETWORK, command, reply);
+    assert(!strstr(reply, "\"error\""));
+}
+
+static void gpio_press_one(struct keypad_filter *filter, int64_t time)
+{
+    keypad_sample(filter, 1, time, submit_keypad);
+    keypad_sample(filter, 1, time + 30, submit_keypad);
+    keypad_sample(filter, 0, time + 60, submit_keypad);
+    keypad_sample(filter, 0, time + 90, submit_keypad);
+}
+
+static void check_presentation(void)
+{
+    char instance[64], command[LINE_SIZE];
+    core_request("STATE");
+    assert(sscanf(reply, "{\"instance\":\"%63[0-9-]", instance) == 1);
+    snprintf(command, sizeof(command), "PRESENTATION\treset\t0\t0\t0\t42\tnone\t%s", instance);
+    core_request(command);
+    struct keypad_filter filter = {.debounce_ms = 30, .repeat_delay_ms = 300, .repeat_ms = 100};
+    gpio_press_one(&filter, 10);
+    core_request("STATE");
+    assert(strstr(reply, "\"reaper_revealed\":false"));
+    snprintf(command, sizeof(command), "PRESENTATION\tprepare\t1\t1\t9\t42\tnone\t%s", instance);
+    core_request(command);
+    core_request("STATE");
+    assert(strstr(reply, "\"reaper_revealed\":false"));
+    gpio_press_one(&filter, 500);
+    submit_event(BELL, NULL, NULL);
+}
+
 int main(int argc, char **argv)
 {
     check_filter();
     bool demo = argc == 1 || strcmp(argv[1], "disabled");
     core_start(30, 6, demo, 5000, 800);
     submit_keypad_status(KEYPAD_POLL);
+    if (argc > 1 && !strcmp(argv[1], "presentation")) {
+        check_presentation();
+        core_request("STATE");
+        puts(reply);
+        return 0;
+    }
     submit_keypad('0', KEY_PRESS);
     struct keypad_filter f = {.debounce_ms = 30, .repeat_delay_ms = 300, .repeat_ms = 100};
     keypad_sample(&f, 1, 10, submit_keypad);
     keypad_sample(&f, 1, 40, submit_keypad);
-    static char reply[REPLY_SIZE];
-    char state[] = "STATE";
-    submit_event(NETWORK, state, reply);
+    core_request("STATE");
     puts(reply);
     return 0;
 }

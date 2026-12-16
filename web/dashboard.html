@@ -21,6 +21,46 @@
       <div id="metrics" class="metrics" aria-label="急診概況"></div>
     </div>
     <p id="notice" class="notice" role="status" hidden></p>
+    <section id="presentation" class="panel presentation" aria-labelledby="presentation-title" hidden>
+      <div class="panel-heading"><h2 id="presentation-title">I・Final Presentation Mode</h2><span id="presentation-status" class="pill"></span></div>
+      <a id="presentation-login" href="#simulation">登入院內帳號以操作展示 ↓</a>
+      <form id="presentation-controls" class="simulation-form" hidden>
+        <label>目前階段<select name="stage"></select></label>
+        <label>初始 Seed<input name="presentation_seed" type="number" min="1" max="2147483647" value="42" required></label>
+        <label>模擬速度<select name="speed">
+          <option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+        </select></label>
+        <div class="buttons form-actions">
+          <button name="action" value="run">開始／繼續</button>
+          <button name="action" value="pause" class="secondary">暫停</button>
+          <button name="action" value="previous" class="secondary">上一階段</button>
+          <button name="action" value="next" class="secondary">下一階段</button>
+          <button name="action" value="prepare" class="secondary">重新準備本階段</button>
+          <button name="action" value="reset" class="secondary">初始化／Reset Presentation</button>
+          <button name="action" value="exit" class="secondary">結束展示</button>
+        </div>
+      </form>
+      <div id="presentation-details" hidden>
+        <p id="presentation-focus"></p>
+        <p id="presentation-cases" class="muted"></p>
+        <p id="presentation-hint" class="muted"></p>
+        <form id="presentation-incidents" class="buttons">
+          <button value="timeout" data-stage="5">安排接單逾時</button>
+          <label id="presentation-observation" hidden>留觀病患<select name="patient" aria-label="留觀病患"></select></label>
+          <button value="review" data-stage="7">安排複診</button>
+          <button value="busy_consultation" data-stage="7">主責醫師忙碌時安排複診</button>
+          <button value="crisis" data-stage="7" class="secondary">觸發再次急救</button>
+          <button value="yellow" data-stage="8">增加到院至黃色隊列門檻</button>
+          <button value="red" data-stage="8">增加到院至紅色隊列門檻</button>
+        </form>
+      </div>
+      <p id="presentation-feedback" role="status" class="muted" hidden></p>
+      <div id="presentation-registration" class="presentation-registration" hidden>
+        <img src="/api/demo/patient-qr.svg" alt="開啟病患掛號的 QR Code" width="160" height="160" loading="lazy">
+        <div><h3>手機掛號</h3><p>連上同一個區域網路後，掃描 QR Code 或開啟網址。</p>
+          <a id="presentation-patient-url"></a><p id="presentation-qr-error" role="status" hidden></p></div>
+      </div>
+    </section>
     <div class="dashboard-grid">
       <section class="panel map-panel" aria-labelledby="map-title">
         <div class="panel-heading map-heading">
@@ -31,7 +71,7 @@
           </div>
         </div>
         <form id="case-search" class="case-tools">
-          <label>追蹤人物 <input name="person" list="case-people" placeholder="P01、N03、死神" required></label>
+          <label>追蹤人物 <input name="person" list="case-people" placeholder="P01、N03" required></label>
           <datalist id="case-people"></datalist>
           <button>選取</button>
           <label>視角 <select id="case-camera">
@@ -83,6 +123,16 @@
         </details>
       </aside>
     </div>
+    <section id="resource-load" class="panel clinic-schedule" aria-labelledby="resource-load-title" hidden>
+      <div class="panel-heading">
+        <h2 id="resource-load-title">Hospital Resource Load Indicator</h2>
+        <output id="resource-load-score" class="pill"></output>
+      </div>
+      <div id="resource-load-metrics" class="load-metrics"></div>
+      <p id="resource-load-queue"></p>
+      <p id="resource-load-status" class="muted"></p>
+      <p id="resource-load-alert" class="pill alert" role="status" hidden></p>
+    </section>
     <section id="clinic-schedule" class="panel clinic-schedule" aria-labelledby="clinic-title">
       <div class="panel-heading">
         <h2 id="clinic-title">即時診間排程</h2>
@@ -155,7 +205,7 @@
       </section>
     </div>
     <details id="demo-controller" class="panel controller-panel" hidden>
-      <summary>實體控制器／死神控制</summary>
+      <summary>開發工具</summary>
       <div class="controller-content">
         <div class="keypad" id="virtual-keypad" aria-label="4×4 虛擬薄膜鍵盤"></div>
         <div class="controller-information">

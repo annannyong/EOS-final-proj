@@ -77,9 +77,12 @@ def main():
         expect(hud).to_have_text("2× >>")
         expect(hud).not_to_have_class("active", timeout=6500)
 
+        post(context.request, "/api/demo/simulation", action="reset", **initial)
+        expect(hud).to_have_text("PAUSED")
         panel = screen.locator("#demo-controller")
         panel.locator("summary").click()
         panel.locator('[data-key="1"]').click()
+        expect(screen.locator(".grim-reaper")).to_be_visible()
         search.fill("死神")
         search.press("Enter")
         expect(details).to_contain_text("死神")

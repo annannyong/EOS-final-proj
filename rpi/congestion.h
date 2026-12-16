@@ -8,10 +8,15 @@ struct congestion {
     enum congestion_level level, pending;
     int64_t since, changed;
 };
-static inline void congestion_update(struct congestion *state, int count, bool critical, int64_t clock,
-                       int yellow, int red, int up_ms, int down_ms)
+static inline enum congestion_level congestion_threshold(double value, int yellow, int red)
 {
-    enum congestion_level next = critical || count >= red ? RED : count >= yellow ? YELLOW : GREEN;
+    return value >= red ? RED : value >= yellow ? YELLOW : GREEN;
+}
+
+static inline void congestion_update(struct congestion *state, enum congestion_level next, bool critical,
+                                     int64_t clock, int up_ms, int down_ms)
+{
+    if (critical) next = RED;
     if (next != state->pending) {
         state->pending = next;
         state->since = clock;

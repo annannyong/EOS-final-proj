@@ -125,7 +125,9 @@ flowchart LR
 | 急救等待 | ER01～ER02 | 實際危急程度、進入急救等待佇列的先後 |
 | 手術等待 | OR01 | 醫師評估的手術緊急程度、進入手術等待佇列的先後 |
 
-只有一般診間候診使用 Aging。每等候 60 個模擬秒，排程優先權提高一級，數字最低為 2。實際檢傷等級與分流資格由醫護評估決定。可在 Dashboard「自動模擬」設定 1～3,600 秒，按「套用 Aging 間隔」。新間隔立即套用於各病患的本次候診時間，重設自動場景會保留設定。三張候診表、預計位置與派工採用同一套 C 排程。
+**Bounded Aging** 僅套用於一般診間候診。Level 1 強制走急救流程。Level 2 與 Level 3 分別保持 Priority 2、3。Level 4 每滿一個間隔升至 Priority 3，Level 5 依序升至 Priority 4、3。預設間隔為 60 個模擬秒，可在 Dashboard「自動模擬」設定 1～3,600 秒。Priority 數字越低順位越前，同一 Priority 以本次等候較久者優先。實際檢傷 Level 及分流資格由醫護評估決定。急救與手術使用獨立隊列，等待急救且仍需要急救的病患由核心防止誤入一般診間。既有床邊評估、SOS 及巡房照常運作。
+
+Aging 可縮短低優先權病患在 Level 3～5 之間的等待。若持續大量 Level 2 到院，低優先權病患仍可能發生 Starvation。Presentation 第三階段暫時採 5 秒間隔，離開階段即恢復原設定。
 
 急救床滿載時，系統顯示警示並在有人力時派現場支援。床位可用後，依急救順位預留。若現場支援已開始，護理師完成後再接走病患。手術緊急程度由醫師在急救結果選「需要手術」時指定，依序為「立即」「緊急」「可等候」。自動模式會在急救處置後以固定 Seed 模擬醫師評估。正在進行的急救及手術會繼續占用資源，新的需求進入對應佇列。
 
@@ -255,7 +257,8 @@ ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ER_GPIO_CHIP=/dev/gpiochip0 \
 # PC 終端機。先完成上一節的 Python 安裝並換成 RPi 的實際位址。
 read -rsp 'TCP 共用金鑰: ' ER_CORE_KEY; echo
 export ER_CORE_KEY
-ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 ER_DEMO=1 \
+read -rp 'RPi 區網 IP: ' ER_CORE_HOST
+ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 ER_DEMO=1 \
   .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
 ```
 
@@ -265,6 +268,7 @@ ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 ER_DEMO=1 \
 | --- | --- |
 | `ER_BIND` | C 監聽位址，預設 `127.0.0.1` |
 | `ER_CORE_HOST` | FastAPI 連線的 C 核心位址，預設 `127.0.0.1` |
+| `ER_PATIENT_URL` | 選填的完整手機掛號網址，例如 `http://<PC區網IP>:3000/patient`。省略時依 Dashboard 連線來源產生 |
 | `ER_CORE_PORT` | C 和 FastAPI 使用的 TCP 埠，預設 `7100` |
 | `ER_CORE_KEY` | 兩端相同的 32～128 字元十六進位金鑰。C 監聽區網時必填 |
 | `ER_DEMO_WALK_SECONDS` | C 核心提供給 Dashboard 的步行秒數，預設 6，範圍 1～30。設定後重啟 C 核心 |
@@ -299,7 +303,7 @@ ER_DEMO=1 ./rpi/er-core
 ER_DEMO=1 .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
 ```
 
-開啟 `http://127.0.0.1:3000/dashboard`，在「自動模擬」以 `er`／`er-demo` 登入。重設並開始場景。展開「實體控制器／死神控制」，直接點選虛擬鍵盤，或勾選「開啟 PC 鍵盤控制」。輸入欄或表單有焦點時，先點平面圖空白處離開表單。解除勾選、失焦、分頁隱藏與斷線都會停止送出長按事件。
+開啟 `http://127.0.0.1:3000/dashboard`，在「自動模擬」以 `er`／`er-demo` 登入。重設並開始場景。展開 Dashboard 的「開發工具」，直接點選虛擬鍵盤，或勾選「開啟 PC 鍵盤控制」。輸入欄或表單有焦點時，先點平面圖空白處離開表單。解除勾選、失焦、分頁隱藏與斷線都會停止送出長按事件。
 
 | 薄膜／虛擬按鍵 | 功能 | PC 按鍵 |
 | --- | --- | --- |
@@ -396,7 +400,8 @@ ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 \
 # PC，先依前節安裝 Python 相依套件
 read -rsp 'TCP 共用金鑰: ' ER_CORE_KEY; echo
 export ER_CORE_KEY
-ER_DEMO=1 ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 \
+read -rp 'RPi 區網 IP: ' ER_CORE_HOST
+ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
   .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
 ```
 
@@ -415,6 +420,31 @@ ER_DEMO=1 ER_CORE_HOST=192.168.1.30 ER_CORE_PORT=7100 \
 3. 按 `3` 選擇尚未進入急救流程的病患，按 `5` 自動跟隨。靠近後按 `A`，看揮刀、命中標記與護理派工。用護理手機接單並評估，確認危急後觀察急救轉送。
 4. 按 `B` 叫救護車，按 `C` 讓多位病患同時求助。查看滿載、資源預留及安全搶占。
 5. 等病患入住留觀床，按 `D` 觀察醫護通知及床旁評估。按 `0` 暫停檢視隊列，再按一次接續。按 `9` 隱藏死神。
+
+## I・Final Presentation Mode
+
+開啟 Dashboard、登入院內帳號，在新面板確認 Seed，按「初始化／Reset Presentation」。第 1 階段會準備 5 位模擬病患、9 位護理師、2 個檢傷站、3 間一般診間、2 張急救床、1 間手術室、10 張留觀床與 10 張推床，停在 Prepare，初始 1× 且關閉持續自動到院。按「開始／繼續」讓 C Core 使用既有排程處理案件。可直接選階段，或按上一階段、下一階段及重新準備本階段。階段切換會暫停並沿用既有病患、任務、資源預留與效能紀錄。
+
+已準備過的階段沿用同一組模擬病患。案件已完成時，可查看歷史紀錄或按該階段提示利用正常掛號與醫護操作補足條件。第 8 階段的負載按鈕分批加入新的模擬病患。Reset 重新初始化展示與模擬案例，保留手機掛號及其照護。要使用 A～H，先「結束展示」，再從自動模擬選擇情境。
+
+第 9 階段「硬體互動展示」以 GPIO 4×4 或已登入 Dashboard 的 PC 鍵盤按 `1` 開始隱藏彩蛋。第一次成功召喚後才顯示人物及 Reaper Event Monitor。按 `9` 或離開該階段會隱藏人物，監控紀錄仍可查閱。暫停、倍速、重整和 WebSocket 重連保留揭露狀態。Reset Presentation 清除本場彩蛋狀態。展示時其他按鍵與按鈴沿用既有事件路徑。虛擬控制器可在一般模式的「開發工具」使用。命中建立既有的緊急評估任務，護理師評估結果由 C Core 排程接續處理。
+
+第 10 階段顯示可離線產生的掛號 QR Code。以手機先核對 QR Code 開啟的是 PC 區網上的 `/patient`，再開放觀眾掃描。操作順序、15 分鐘講稿、備援及實機驗收見 [期末 Demo 操作文件](docs/final-demo.md)。
+
+### 區網部署與切換
+
+| 方案 | 連線方式 | 現場核對 |
+| --- | --- | --- |
+| A・iPhone 13 個人熱點 | 開啟「允許其他人加入」。PC、RPi 與觀眾手機加入同一個熱點。裝置相容性有問題時可開啟「最大化相容性」 | 由 PC 測 RPi TCP 7100，再用另一支手機測 PC 的 `/patient`。兩段都能互通才開始展示 |
+| B・獨立 Wi-Fi 路由器 | PC 與 RPi 可由 LAN 線或 Wi-Fi 接入。觀眾手機加入同一路由器的 Wi-Fi | 關閉會阻擋用戶端互通的 AP／Client Isolation。用 DHCP 配發位址。可在沒有 WAN 或外部 Internet 時操作 |
+
+1. 在 RPi 與 Linux PC 執行 `ip -4 -br addr` 找出展示介面的 IPv4。Windows PC 可用 `ipconfig`，macOS 可用系統設定的 Wi-Fi「詳細資訊」查看。比對目前使用的網卡。
+2. RPi 將 C Core 綁到 `ER_BIND=0.0.0.0`，PC 設 `ER_CORE_HOST` 為 RPi 當前的區網位址。兩端使用同一個 `ER_CORE_PORT`，預設 7100，並在終端機安全輸入同一個 `ER_CORE_KEY`。FastAPI 以 `--host 0.0.0.0 --port 3000` 供區網存取，院內登入與角色權限照常使用。
+3. 防火牆放行 PC 的 HTTP 3000 給展示子網路，RPi 的 TCP 7100 僅允許 PC 位址。PC 可用 `nc -vz "$ER_CORE_HOST" 7100` 測傳輸，再開啟 Dashboard 確認 C Core 與 WebSocket 已連線。
+4. VirtualBox 優先用橋接網卡，客機以自己的區網 IP 提供 Dashboard。若 Wi-Fi 不支援橋接，改 NAT 並新增主機 TCP 3000 到客機 TCP 3000 的轉送，主機端監聽區網介面。手機 QR Code 使用主機區網 IP。若 C Core 也在同一客機，FastAPI 以 `127.0.0.1:7100` 連線即可。只有 Core 位於客機且 FastAPI 在外部時才需另配置 7100 轉送。
+5. 手機熱點無法互通時，改接預先設定的獨立路由器。反向切換時把所有裝置重新加入熱點。重查 PC／RPi IP，更新 PC 的 `ER_CORE_HOST`、`ER_PATIENT_URL` 和防火牆後重啟 FastAPI。開啟新 PC 網址，確認 WebSocket、實體 LED 及另一支手機的掛號和 SOS，再投影新的 QR Code。維持原 C Core 程序及固定 `ER_SESSION_KEY` 可在服務重連後保留核心資料及相同主機名稱下的瀏覽器登入。
+
+TCP Key、院內密碼、Wi-Fi 密碼由現場操作者保管。安裝依賴與更新程式在上課前完成，現場服務與 QR Code 只使用 LAN。
 
 ## 展示操作
 
@@ -517,6 +547,7 @@ make -C rpi
 .venv/bin/python tests/browser_schedule.py
 .venv/bin/python tests/browser_rescue.py
 .venv/bin/python tests/browser_observation.py
+.venv/bin/python tests/browser_presentation.py
 .venv/bin/python tests/browser_controller.py
 .venv/bin/python tests/browser_waiting.py
 .venv/bin/python tests/browser_care_paths.py
@@ -543,9 +574,30 @@ Dashboard 的平面圖保留人物動畫。可點選人物、載人推床或事�
 
 Simulation Settings 的「自動新增病患」可切換至 OFF 並套用，讓現有病患繼續完成流程。手機掛號、B 鍵救護車及原有事件仍可操作。重新開啟後從下一個正常到院間隔開始。Pause／Resume 保留設定及場景階段；Reset 重新開啟自動到院並清除 H。啟動其他 A～G 情境也會清除 H 的剩餘突發事件。
 
-展開 Demo Scenarios，確認 H 的起始人數、低負載間隔、低負載時間、突發時間與人數，再按「H・擁塞與恢復」。預設先低負載 40 秒，接著在 12 個模擬秒內安排 28 人到院，再回到每 20 個模擬秒一人。H 使用畫面 Seed、現有倍速及目前資源限制。可暫停、Reset 或切換場景停止 H，也可切到 Drain 觀察隊列消化。平面圖的小型 LED 依 C Core 的實際隊列狀態更新。
+展開 Demo Scenarios，確認 H 的起始人數、低負載間隔、低負載時間、突發時間與人數，再按「H・擁塞與恢復」。預設先低負載 40 秒，接著在 12 個模擬秒內安排 28 人到院，再回到每 20 個模擬秒一人。H 使用畫面 Seed、現有倍速及目前資源限制。可暫停、Reset 或切換場景停止 H，也可切到 Drain 觀察隊列消化。平面圖的小型 LED 同步顯示 C Core 的綜合負載及隊列判斷。
 
-LED 的隊列數為檢傷、一般、急救、手術與留觀候床的條目總和。預設 0–4 綠、5–9 黃、10 以上紅，危急病患等待已滿載的急救床時立即轉紅。一般升級需維持 3 秒，降級 5 秒。模擬時使用模擬時鐘，暫停時穩定計時凍結，緊急覆蓋仍可立即觸發。可設定 `ER_CONGESTION_YELLOW`、`ER_CONGESTION_RED`、`ER_CONGESTION_UP_MS` 和 `ER_CONGESTION_DOWN_MS`。
+### Hospital Resource Load Indicator
+
+C Core 以當下占用或預留數除以啟用容量，得到 0～100% 的各資源比率。護理師使用率計入已派工至完成前的占用，診間、急救床、留觀床與推床包含核心預留。負載分數使用這些即時比率及候診壓力。既有 CSV、實驗欄位及「資源與績效」的時間加權歷史使用率沿用原有尺度與欄位。
+
+| 分數項目 | 權重 |
+| --- | --- |
+| 護理師 | 25% |
+| 一般診間 | 20% |
+| 急救床 | 20% |
+| 留觀床 | 10% |
+| 推床 | 10% |
+| 候診壓力 | 15% |
+
+設 `N` 為待檢傷、一般候診、急救床、手術及留觀候床的隊列人數，`T` 為其中最長的等待秒數，`U` 為各等待病例的急迫性權重總和。Level 1～5 權重為 1.0、0.8、0.6、0.4、0.2，待檢傷固定 0.4，等手術使用手術緊急等級 1～3 的對應權重。候診壓力為
+
+```text
+50 × min(1, N / N_ref) + 30 × min(1, T / T_ref) + 20 × min(1, U / N_ref)
+```
+
+`ER_LOAD_QUEUE_REFERENCE` 預設 10 人，`ER_LOAD_WAIT_SECONDS` 預設 120 秒，可依課程場景設定。這些權重、尺度及門檻屬課程模擬設定，未經臨床驗證。
+
+Load Score 未滿 50% 為綠，50% 至未滿 80% 為黃，80% 起為紅。隊列達 `ER_CONGESTION_YELLOW`（預設 5 人）或 `ER_CONGESTION_RED`（預設 10 人）時至少使用對應顏色。急救床全滿且仍有需要急救的病患等待時立即亮紅。一般升級持續 3 秒、降級持續 5 秒，可設定 `ER_CONGESTION_UP_MS` 和 `ER_CONGESTION_DOWN_MS`。模擬時使用模擬時鐘，暫停會凍結一般遲滯計時。Dashboard 與實體 LED Thread 共用 C Core 判定結果，Dashboard 額外顯示候選色、原因和急救滿載警示。
 
 C Core 預設沿用 Original 與固定步行時間。新版實驗以相同角色候選規則及路徑時間模型比較 Fixed-order、EAT、ECT。Experiment 2 使用選定策略比較 Low、High、Burst，並保存每次 Run 的 LED 時間線。舊資料仍可直接重繪。 [實驗方法與指令](exp/README.md) · [Ubuntu VM 驗證結果](verification/verification.md)
 

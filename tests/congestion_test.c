@@ -3,8 +3,12 @@
 
 int main(void)
 {
+    assert(congestion_threshold(49.99, 50, 80) == GREEN);
+    assert(congestion_threshold(50, 50, 80) == YELLOW);
+    assert(congestion_threshold(79.99, 50, 80) == YELLOW);
+    assert(congestion_threshold(80, 50, 80) == RED);
     struct congestion led = {0};
-#define UPDATE(queue, crisis, t) congestion_update(&led, queue, crisis, t, 5, 10, 3000, 5000)
+#define UPDATE(queue, crisis, t) congestion_update(&led, congestion_threshold(queue, 5, 10), crisis, t, 3000, 5000)
     UPDATE(0, false, 0);
     UPDATE(4, false, 10);
     assert(led.level == GREEN);
