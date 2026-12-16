@@ -477,3 +477,17 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
   padding: .5rem .75rem;
 }
 .simulation-settings { flex-basis: 100%; }
+
+.presentation { padding: 14px 16px; margin: 16px 0; }
+.presentation #presentation-details p { margin: 7px 0; }
+.presentation #presentation-incidents { align-items: end; margin-top: 8px; }
+.presentation-registration { display: flex; gap: 16px; align-items: center; margin-top: 12px; overflow-wrap: anywhere; }
+.presentation-registration img { display: block; flex: 0 0 auto; max-width: 36vw; height: auto; background: white; }
+.load-metrics { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); margin: 8px 0; }
+.load-metrics > div { background: #142338; border: 1px solid #2c425a; border-radius: 8px; padding: 8px 10px; }
+.load-metrics span, .load-metrics dd { display: block; margin: 4px 0 0; }
+#resource-load-score[data-state="GREEN"] { color: #86f1ad; }
+#resource-load-score[data-state="YELLOW"] { color: #ffd578; }
+#resource-load-score[data-state="RED"] { color: #ffaaa6; }
+#reaper-monitor { margin: 0; }
+#reaper-monitor .load-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: .8rem; }

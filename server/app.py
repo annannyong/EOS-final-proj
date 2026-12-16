@@ -3,20 +3,25 @@ import json
 import os
 import secrets
 from contextlib import asynccontextmanager, suppress
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+import qrcode
+from qrcode.image.svg import SvgPathImage
 from starlette.middleware.sessions import SessionMiddleware
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 HOST = os.getenv("ER_CORE_HOST", "127.0.0.1")
 PORT = int(os.getenv("ER_CORE_PORT", "7100"))
 CORE_KEY = os.getenv("ER_CORE_KEY", "")
+PATIENT_URL = os.getenv("ER_PATIENT_URL", "")
 DEMO = os.getenv("ER_DEMO") == "1"
 STAFF_USER = os.getenv("ER_STAFF_USER", "er")
 STAFF_PASSWORD = os.getenv("ER_STAFF_PASSWORD", "er-demo" if DEMO else "")
@@ -31,6 +36,8 @@ ERRORS = {
     "protected_required": "請等護理師開始推送病患，或急救／手術支援就緒，再觸發此情境。",
     "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
     "capacity": "目前已達展示容量上限。",
+    "presentation_active": "請先結束期末展示，或使用 Reset Presentation 初始化。",
+    "presentation_cases": "目前沒有適合此事件的模擬病患。請等待現有照護結束或手動掛號。",
     "not_found": "找不到這筆案件或任務。",
     "controller_disabled": "C Core 未開啟展示控制。請以 ER_DEMO=1 啟動核心。",
     "closed": "案件已結束。",
@@ -187,6 +194,16 @@ class Simulation(BaseModel):
                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
 
 
+class Presentation(BaseModel):
+    action: Literal["reset", "prepare", "run", "pause", "exit", "speed", "incident"]
+    stage: int = Field(ge=0, le=10)
+    scene: int = Field(ge=0, le=2147483647)
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+    value: int = Field(default=0, ge=0, le=2147483647)
+    seed: int = Field(default=42, ge=1, le=2147483647)
+    event: Literal["none", "timeout", "review", "busy_consultation", "crisis", "yellow", "red"] = "none"
+
+
 class ControllerKey(BaseModel):
     key: Literal["1", "2", "3", "A", "4", "5", "6", "B", "7", "8", "9", "C", "*", "0", "#", "D"]
     action: Literal["press", "release", "repeat"]
@@ -270,11 +287,25 @@ def project(state, view, session, role=None):
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),
                           key=lambda task: (task["finished_ms"], task["id"]), reverse=True)[:16]
-        return {**meta, **{key: state[key] for key in fields}, "history": finished,
-                "clinic_schedule": state.get("clinic_schedule"),
-                "controller": state.get("controller") if DEMO else None,
-                "congestion": state.get("congestion"),
-                "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
+        board = {**meta, **{key: state[key] for key in fields}, "history": finished,
+                 "clinic_schedule": state.get("clinic_schedule"),
+                 "controller": state.get("controller") if DEMO else None,
+                 "congestion": state.get("congestion"), "resource_load": state.get("resource_load"),
+                 "presentation": state.get("presentation") if DEMO else None,
+                 "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
+        if board["presentation"] and board["presentation"]["stage"]:
+            board["events"] = [event for event in board["events"] if event["kind"] != "reaper"]
+            board["reaper_revealed"] = state["reaper_revealed"]
+            if state["reaper_revealed"]:
+                board["reaper_monitor"] = state.get("reaper_monitor")
+            else:
+                controller = board["controller"]
+                board["controller"] = {key: controller[key] for key in
+                                       ("enabled", "gpio", "ambulance_patient", "ambulance_at", "ambulance_ms", "last_key")}
+                for collection in ("tasks", "history", "emergencies"):
+                    board[collection] = [{**item, "source": "controller"} if item["source"] == "reaper" else item
+                                         for item in board[collection]]
+        return board
     if not meta["authenticated"] or role not in ROLES:
         return meta
     tasks = [task for task in active_tasks(state) if task["nurse"] == role]
@@ -321,6 +352,35 @@ async def staff_page():
 @app.get("/dashboard", include_in_schema=False)
 async def dashboard_page():
     return FileResponse(WEB / "dashboard.html")
+
+
+def patient_url(request: Request):
+    url = PATIENT_URL or str(request.url_for("patient_page"))
+    parsed = urlsplit(url)
+    if (len(url) > 512 or parsed.scheme not in {"http", "https"} or not parsed.hostname or
+            parsed.username or parsed.password or parsed.path != "/patient" or parsed.query or parsed.fragment):
+        raise HTTPException(503, "請將 ER_PATIENT_URL 設為可由手機開啟的完整 /patient 網址。")
+    return url
+
+
+@lru_cache(maxsize=16)
+def patient_qr(url):
+    image = qrcode.make(url, image_factory=SvgPathImage)
+    output = BytesIO()
+    image.save(output)
+    return output.getvalue()
+
+
+@app.get("/api/demo/patient-url")
+async def demo_patient_url(request: Request):
+    require_demo()
+    return {"url": patient_url(request)}
+
+
+@app.get("/api/demo/patient-qr.svg")
+async def demo_patient_qr(request: Request):
+    require_demo()
+    return Response(patient_qr(patient_url(request)), media_type="image/svg+xml")
 
 
 @app.get("/api/state/{view}")
@@ -485,6 +545,13 @@ async def control_simulation(body: Simulation, request: Request):
             raise HTTPException(422, "請選擇要觸發的事件。")
         return await core("SIM", "event", body.event)
     return await core("SIM", body.action)
+
+
+@app.post("/api/demo/presentation")
+async def control_presentation(body: Presentation, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("PRESENTATION", body.action, body.stage, body.scene, body.value, body.seed, body.event, body.instance)
 
 
 @app.post("/api/demo/controller")

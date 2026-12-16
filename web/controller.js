@@ -115,10 +115,11 @@ export function createController() {
     pc.blur();
   });
   window.addEventListener("keydown", event => {
-    if (!allowed() || !pc.checked || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+    if (!allowed() || !(state.presentation?.stage || pc.checked) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
         event.isComposing || event.target.closest("input, textarea, select, button, form, [contenteditable], [role=textbox]")) return;
     const key = keyFor(event);
     if (!buttons.has(key)) return;
+    if (state.presentation?.stage && /[1-9A]/.test(key) && state.presentation.stage !== 9) return;
     event.preventDefault();
     if (event.repeat) return;
     if (directions.has(key)) hold(key, "pc", event.code);
@@ -135,13 +136,15 @@ export function createController() {
 
   function update(snapshot) {
     if (!snapshot.online || state?.instance !== snapshot.instance || state?.scene !== snapshot.scene ||
+        state?.presentation?.stage !== snapshot.presentation?.stage ||
         (state?.simulation?.running && !snapshot.simulation?.running)) release();
     state = snapshot;
-    panel.hidden = !state.demo || !state.authenticated;
+    panel.hidden = !state.online || !state.demo || !state.authenticated || Boolean(state.presentation?.stage);
+    if (panel.hidden) panel.open = false;
     const c = state.controller;
     for (const button of buttons.values()) button.disabled = !allowed();
     pc.disabled = !allowed();
-    if (!c) return;
+    if (!c || panel.hidden) return;
     const key = c.last_key;
     if (key && lastEvent !== `${state.instance}:${key.event_id}`) {
       lastEvent = `${state.instance}:${key.event_id}`;

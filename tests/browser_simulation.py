@@ -20,9 +20,12 @@ def follow(page, selector):
     page.evaluate("""selector => {
         window.routeSamples = [];
         const actor = document.querySelector(selector);
+        let seenWalking = false;
         function sample() {
-            window.routeSamples.push([parseFloat(actor.style.left), parseFloat(actor.style.top)]);
-            if (actor.classList.contains("walking")) requestAnimationFrame(sample);
+            const walking = actor.classList.contains("walking");
+            seenWalking ||= walking;
+            if (seenWalking) window.routeSamples.push([parseFloat(actor.style.left), parseFloat(actor.style.top)]);
+            if (walking || !seenWalking) requestAnimationFrame(sample);
         }
         sample();
     }""", selector)
@@ -146,11 +149,11 @@ def check_simulation(browser, page, nurse):
     form.get_by_role("button", name="救護車抵達").click()
     expect(page.locator("#events")).to_contain_text("救護車抵達")
     form.get_by_role("button", name="B・自行到院危急").click()
+    support = page.locator('[data-doctor="D04"]')
+    follow(page, '[data-doctor="D04"]')
     form.get_by_role("button", name="開始", exact=True).click()
     expect(page.locator("#simulation-status")).to_contain_text("執行中")
-    support = page.locator('[data-doctor="D04"]')
     expect(support).to_have_class(WALKING, timeout=10000)
-    follow(page, '[data-doctor="D04"]')
     expect(support).not_to_have_class(WALKING, timeout=6000)
     assert coordinates(support) == [83.5, 23]
     crossing = [(x, y) for x, y in page.evaluate("window.routeSamples") if 42 < y < 49]

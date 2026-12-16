@@ -5,12 +5,14 @@ import {
 } from "./shared.js";
 import { createFloor } from "./floor.js";
 import { createController } from "./controller.js";
+import { createPresentation, renderResourceLoad } from "./presentation.js";
 
 import { createCaseView } from "./case-view.js";
 
 const floor = createFloor();
 const caseView = createCaseView(floor);
 const controller = createController();
+const presentation = createPresentation(() => feed.refresh());
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
 const resourcesForm = $("#resource-controls");
@@ -410,7 +412,7 @@ function updateSimulation(state) {
   $("#simulation").hidden = !state.demo;
   $("#simulation-link").hidden = !state.demo;
   login.hidden = state.authenticated;
-  controls.hidden = !state.authenticated;
+  controls.hidden = !state.authenticated || Boolean(state.presentation?.stage);
   resourcesForm.hidden = emergencyForm.hidden = !state.authenticated;
   $("#care-tools").hidden = !state.authenticated;
   if (state.care_settings) {
@@ -464,7 +466,7 @@ function updateSimulation(state) {
     if (agingInterval !== sim.aging_interval) {
       agingInterval = sim.aging_interval;
       controls.elements.aging_interval.value = agingInterval;
-      $("#aging-summary").textContent = `每 ${agingInterval} 個模擬秒提升一級，最高優先權 2。`;
+      $("#aging-summary").textContent = `每 ${agingInterval} 個模擬秒提升一級，第 4、5 級最多提升至 Priority 3。`;
     }
   }
   for (const button of $$("button", controls)) {
@@ -484,6 +486,8 @@ function render(state) {
     congestion.critical_waiting ? ` · ${congestion.critical_waiting} 人等待急救床` : ""}` : "擁塞狀態離線";
   if (led.textContent !== ledText) led.textContent = ledText;
   controller.update(state);
+  presentation.update(state);
+  renderResourceLoad(state);
   updateSimulation(state);
   if (!state.online) {
     $("#metrics").setAttribute("aria-label", "上次同步的急診概況");

@@ -1518,7 +1518,7 @@ class DemoTest(unittest.TestCase):
         self.assertLess(frozen[old["id"]]["rank"], frozen[fresh["id"]]["rank"])
         self.assertEqual((frozen[old["id"]]["level"], frozen[old["id"]]["effective_priority"],
                           frozen[old["id"]]["aging_boost"]), (5, 3, 2))
-        self.assertEqual((frozen[urgent["id"]]["level"], frozen[urgent["id"]]["effective_priority"]), (3, 2))
+        self.assertEqual((frozen[urgent["id"]]["level"], frozen[urgent["id"]]["effective_priority"]), (3, 3))
         time.sleep(.35)
         self.assertEqual(rows(), frozen)
         before = self.case_state(urgent)["timing"]

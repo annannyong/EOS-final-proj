@@ -194,7 +194,6 @@ export function createFloor() {
         <path class="reaper-slash" d="M38 61Q70 60 78 27" fill="none" stroke="#d6a1ff" stroke-width="5" stroke-linecap="round"/>
       </g>
     </svg>`;
-  people.append(reaper);
   for (let i = 0; i < chairs + 15; i++) {
     const seat = document.createElement("span");
     const [x, y] = seatPoint(i);
@@ -495,6 +494,8 @@ export function createFloor() {
     const sim = state.simulation;
     floor.dataset.running = String(Boolean(online && sim.running));
     reaper.hidden = !c?.visible;
+    if (!reaper.hidden && !reaper.isConnected) people.append(reaper);
+    else if (reaper.hidden && reaper.isConnected) reaper.remove();
     const now = clock(time, true);
     const arrival = c?.ambulance_patient ? Math.max(0, Math.min(1, (now - c.ambulance_at) / c.ambulance_ms)) : 1;
     const arriving = !reduceMotion() && arrival < 1;

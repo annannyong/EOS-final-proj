@@ -245,7 +245,7 @@ export function createCaseView(floor) {
       const row = $("#events").children[index];
       if (!row) continue;
       const focus = ids(event.message);
-      if (event.kind === "controller" && !focus.length && people.has("死神")) focus.push("死神");
+      if (event.kind === "reaper" && !focus.length && people.has("死神")) focus.push("死神");
       row.insertAdjacentHTML("beforeend", links(focus));
     }
     for (const task of state.tasks) {
