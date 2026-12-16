@@ -15,7 +15,7 @@ const player = (id, name) => `<button class="case-link" data-select-case="${id}"
 const taskLabel = t => `#${t.id} P${t.priority} ${t.nurse || "待派"} · ${kindName[t.kind]} ${t.patient || ""} · ${t.status === "suspended" ? "Ⅱ " : ""}${taskStatus[t.status]} ${t.trolley || ""} ${t.park_destination || t.destination || ""}${t.status === "picked_up" ? " 🔒 載人不可搶占" : ""}`;
 
 export function createViews(cases, performanceRows) {
-  let view = 1, state, followed, resource;
+  let view = 1, state, followed, resource, timeline;
   const root = document.body;
   const mode = $("#display-mode");
   $("#view-list").innerHTML = views.map(([label], i) =>
@@ -51,12 +51,16 @@ export function createViews(cases, performanceRows) {
     update(state);
   });
   function update(next) {
+    if (next?.online && (next.instance !== state?.instance || next.scene !== state?.scene)) {
+      followed = resource = timeline = null;
+    }
     state = next;
     const enabled = root.classList.contains("presenting");
-    for (const node of $$("#floor .tracked, #floor .shield, #floor .urgent-focus"))
-      node.classList.remove("tracked", "shield", "urgent-focus");
+    for (const node of $$("#floor .tracked, #floor .shield, #floor .urgent-focus, #floor .reservation"))
+      node.classList.remove("tracked", "shield", "urgent-focus", "reservation");
     if (!state?.online) {
       $("#live-kpi").textContent = "等待 Core 同步";
+      $("#join").hidden = true;
       return;
     }
     const { patients, tasks, simulation: sim, resource_load: load, clinic_schedule: { queues } } = state;
@@ -82,8 +86,8 @@ export function createViews(cases, performanceRows) {
     const add = (...lines) => rows.push(...lines);
     const highlight = t => {
       [t.nurse, t.patient, t.trolley, t.park_destination, t.destination].forEach(id => mark(id));
-      if (t.status === "picked_up") [t.nurse, t.trolley].forEach(id => mark(id, "shield"));
-      add(taskLabel(t) + (t.claimed ? " · 自主領單" : " · 中央派工"));
+      if (t.status === "picked_up" || t.handoff || (t.reception && t.status === "arrived")) [t.nurse, t.trolley].forEach(id => mark(id, "shield"));
+      add(taskLabel(t) + (t.handoff ? " · 🔒 等待交接" : t.reception && t.status === "arrived" ? " · 🔒 入口檢傷" : "") + (t.claimed ? " · 自主領單" : " · 中央派工"));
     };
     if (view === 1) {
       add("RPi／C Core → TCP → FastAPI → WebSocket → 各端",
@@ -114,7 +118,10 @@ export function createViews(cases, performanceRows) {
         if (view === 4 && [old, urgent].includes(t)) continue;
         if (t.kind === "transport" || (view === 4 && t.priority <= 1)) highlight(t);
       }
-      resources.filter(r => r.patient_id || r.task_id).forEach(r => add(allocation(r)));
+      for (const r of resources.filter(r => r.patient_id || r.task_id)) {
+        if (r.status === "reserved") mark(r.id || r.location, "reservation");
+        add(allocation(r));
+      }
       if (view === 4) add(`逾時改派 ${state.statistics.reassigned} · 恢復 ${state.performance.resumed}`);
     } else if (view === 5) {
       ["ER", "OR", ...state.beds.filter(b => b.patient_id).map(b => b.location)].forEach(id => mark(id));
@@ -125,19 +132,31 @@ export function createViews(cases, performanceRows) {
       tasks.filter(t => t.waiting_support || t.kind === "round").forEach(highlight);
     } else if (view === 6) {
       add($("#resource-load-status").textContent, $("#resource-load-metrics").innerText || [...$$("#resource-load-metrics div")].map(d => d.textContent).join(" ／ "));
+      for (const t of tasks.filter(t => t.status === "en_route")) {
+        const elapsed = (t.route_simulated ? sim.clock_ms : state.clock_ms) - t.route_at;
+        add(`#${t.id} · ${t.nurse} → ${t.location} · 預計抵達 ${seconds(t.approach_ms + t.empty_leg_ms - elapsed)}`);
+      }
       add(...performanceRows(state).map(row => row.join(" ")));
       add(...state.nurse_metrics.staff.map(n => `${n.id} · ${n.assignments} 單 · 忙碌 ${seconds(n.busy_ms)}`));
     } else if (view === 7) {
       const c = state.controller;
       add(`GPIO · ${c?.gpio || "—"} · 最後輸入 ${c?.last_key?.source || ""} ${c?.last_key?.key || "—"}`,
-        `Event Queue · 入列 ${state.event_queue.enqueued} · 已處理 ${state.event_queue.processed}（含 TCP 與計時器）`);
+        `Event Queue · pthread_mutex 保護佇列 · 入列 ${state.event_queue.enqueued} · 已處理 ${state.event_queue.processed}（含 TCP 與計時器）`);
       if (state.reaper_revealed) add(`死神 · ${c.mode} · 命中 ${c.hits} · ${c.result}`);
       tasks.filter(t => t.reception || t.priority < 2).forEach(highlight);
     } else {
       const players = [...active.filter(p => p.player), ...state.staff.filter(m => m.controlled)];
       players.forEach(p => mark(p.code || p.id));
-      add(`線上角色 · 病患 ${active.filter(p => p.player).length} · 護理師 ${state.staff.filter(m => m.controlled).length}`);
+      add(`本場角色 · 病患 ${active.filter(p => p.player).length} · 護理師 ${state.staff.filter(m => m.controlled).length}`);
       tasks.filter(t => t.claimed || t.source === "mobile").forEach(highlight);
+      add(...state.staff.filter(m => m.kind === "nurse" && m.status !== "disabled").map(m =>
+        `${m.id} · ${m.mode} ${m.display_id || ""} · ${m.status}`));
+      $("#access").hidden = !state.authenticated || !state.demo;
+      for (const button of $$("#access button")) {
+        const flag = button.dataset.access;
+        button.textContent = (flag === "guests" ? "訪客接管" : "掛號") + (state.access[flag] ? "・開" : "・關");
+        button.setAttribute("aria-pressed", state.access[flag]);
+      }
       $("#players").innerHTML = players.map(p => player(p.code || p.id, [p.display_id, p.mode].filter(Boolean).join(" "))).join(" ");
     }
     $("#join").hidden = view !== 8;
@@ -146,13 +165,37 @@ export function createViews(cases, performanceRows) {
       add(`#${t.id} ${t.nurse} 接單期限 ${seconds(state.ack_timeout * 1000 - elapsed)}`);
     }
     $("#signals").innerHTML = (rows.length ? rows : ["等待符合條件的任務"]).map(row => `<p>${esc(row)}</p>`).join("");
-    $("#live-events").innerHTML = state.events.map(e => `<p data-kind="${e.kind}">${esc(e.message)}</p>`).join("");
+    const newest = state.events[0]?.id || 0;
+    if (timeline !== newest) {
+      $("#live-events").innerHTML = state.events.map(e =>
+        `<p data-kind="${e.kind}"><time>${new Date(e.time * 1000).toTimeString().slice(0, 8)}</time> ${esc(e.message)}</p>`).join("");
+      if (view === 2 && timeline !== null && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        for (const e of state.events.filter(e => e.kind === "aging" && e.id > timeline)) {
+          const id = e.message.split(" ")[0];
+          const actor = $("#floor [data-case-actor='" + id + "']");
+          actor?.animate([{filter: "brightness(1)"}, {filter: "brightness(1.8) drop-shadow(0 0 8px #ffc34e)"}, {filter: "brightness(1)"}],
+            {duration: 850, iterations: 2});
+        }
+      }
+      timeline = newest;
+    }
   }
   $("#join").innerHTML = `<div class="codes">
     <div><strong>Public</strong><a id="public-link" hidden><img width="148" alt="Public 掛號"></a>
       <p id="public-status">公開入口不可用</p></div>
     <div><strong>LAN 備案</strong><a id="lan-link"><img width="148" alt="LAN 掛號" loading="lazy"></a></div>
-    </div><div id="players"></div>`;
+    </div><div id="access" class="buttons" hidden><button data-access="registration"></button>
+      <button data-access="guests"></button></div><small id="access-feedback"></small><div id="players"></div>`;
+  $("#access").onclick = async e => {
+    const flag = e.target.dataset.access;
+    if (!flag || !state?.online) return;
+    e.target.disabled = true;
+    try {
+      await request("/api/demo/access", { instance: state.instance, ...state.access, [flag]: !state.access[flag] });
+      $("#access-feedback").textContent = "";
+    } catch (error) { $("#access-feedback").textContent = error.message; }
+    finally { e.target.disabled = false; }
+  };
   async function refreshCodes() {
     if (view !== 8 || !root.classList.contains("presenting") || !state?.demo) return;
     const link = $("#public-link");

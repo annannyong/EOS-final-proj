@@ -544,7 +544,7 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .presenting.hide-views #views, .presenting.hide-eos #eos { display: none; }
 .presenting #floor .tracked { outline: 2px solid var(--teal); outline-offset: 3px; }
 .presenting #floor .urgent-focus { outline-color: var(--red); box-shadow: 0 0 12px var(--red); }
-.presenting #floor :is(.shield,.reserved) { outline: 2px solid var(--amber); }
+.presenting #floor :is(.shield,.reserved,.reservation) { outline: 2px solid var(--amber); }
 .presenting #floor .shield::after { content: "🔒"; position: absolute; right: -16px; top: 0; }
 @media(max-width: 1000px) {
   .presenting .dashboard-grid, .presenting #eos { grid-template-columns: minmax(0,1fr); }
@@ -563,3 +563,8 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 @media (max-width: 1000px) {
   .presenting:has([data-view-id="8"][aria-pressed=true]):not(.hide-views) .dashboard-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+#access { justify-content: center; margin: 8px 0; }
+#access [aria-pressed=false] { color: var(--text); background: #34475b; }
+#live-events time { color: var(--muted); font-size: .77rem; margin-right: 5px; }
+#live-events :is([data-kind=claim],[data-kind=control]) { color: var(--teal); }

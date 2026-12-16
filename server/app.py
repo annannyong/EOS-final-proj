@@ -38,6 +38,7 @@ ROLES = NURSES | DOCTORS | SPECIALISTS
 request_instance: ContextVar[str | None] = ContextVar("request_instance", default=None)
 ERRORS = {
     "invalid": "資料格式不正確。",
+    "registration_closed": "本場已暫停掛號，既有病患仍可查看進度與求助。",
     "resource_busy": "無法停用正在使用或已預留的資源。",
     "protected_required": "請等護理師開始推送病患，或急救／手術支援就緒，再觸發此情境。",
     "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
@@ -159,6 +160,23 @@ class Registration(BaseModel):
 
 class RoleAction(BaseModel):
     role: str = Field(max_length=3)
+
+
+class Access(BaseModel):
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+    registration: bool
+    guests: bool
+
+
+class Player(RoleAction):
+    instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
+    action: Literal["Auto", "Assisted", "Manual", "heartbeat", "claim", "confirm"]
+    version: int = Field(ge=0, le=2147483647)
+    display_id: str = Field(default="", max_length=16)
+    target: int = Field(default=0, ge=0, le=2147483647)
+    lease: int = Field(default=0, ge=0, le=2147483647)
+    phase: str = Field(default="", pattern="^[a-z_]{0,24}$")
+    destination: str = Field(default="", pattern="^[A-Z0-9]{0,10}$")
 
 
 class TaskAction(RoleAction):
@@ -317,9 +335,16 @@ def project(state, view, session, role=None, developer=False):
     meta["instance"] = state["instance"]
     meta["revision"] = state["revision"]
     meta["scene"] = state["scene"]
+    if view == "staff":
+        guest = bool(DEMO and session.get("guest") and state["access"]["guests"] and not session.get("staff"))
+        meta.update(guest=guest, guests_open=DEMO and state["access"]["guests"],
+                    authenticated=meta["authenticated"] or guest)
     if view == "staff" and meta["authenticated"]:
         meta["roles"] = sorted(member["id"] for member in state["staff"] if member["status"] != "disabled")
+        if guest:
+            meta["roles"] = sorted(set(meta["roles"]) & NURSES)
     if view == "patient":
+        meta["registration_open"] = state["access"]["registration"]
         patient = owned_patient(state, session)
         cases = [t for t in state["tasks"] if patient and t["patient_id"] == patient["id"]]
         task = max((t for t in cases if t["kind"] in {"aid", "site"}),
@@ -347,6 +372,8 @@ def project(state, view, session, role=None, developer=False):
                  "congestion": state.get("congestion"), "resource_load": state.get("resource_load"),
                  "presentation": state.get("presentation") if DEMO else None,
                  "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
+        board["staff"] = [{k: v for k, v in m.items() if k != "control_owner"} for m in state["staff"]]
+        board["access"] = state["access"]
         board["ambulance_arrivals"] = state.get("ambulance_arrivals", [])
         stage = (board["presentation"] or {}).get("stage", 0)
         presenting = bool(stage)
@@ -366,7 +393,7 @@ def project(state, view, session, role=None, developer=False):
                 board[collection] = [{**item, "source": "controller"} if item["source"] == "reaper" else item
                                      for item in board[collection]]
         return board
-    if not meta["authenticated"] or role not in ROLES:
+    if not meta["authenticated"] or role not in meta["roles"]:
         return meta
     tasks = [task for task in active_tasks(state) if task["nurse"] == role]
     room = next((r for r in [*state["rooms"], *state["resources"]] if r.get("doctor") == role), None)
@@ -376,15 +403,26 @@ def project(state, view, session, role=None, developer=False):
         cases.add(room["patient_id"])
     if doctor and doctor["review"]:
         cases.add(doctor["review"]["patient_id"])
-    can_triage = role in NURSES and not tasks
+    selected = next(m for m in state["staff"] if m["id"] == role)
+    mine = bool(selected.get("control_owner") and selected["control_owner"] == session.get("player"))
+    can_triage = role in NURSES and not tasks and not selected.get("controlled") and not guest
     site = next((task for task in tasks
                  if task["kind"] == "site" and task["status"] == "arrived" and not task["patient_id"]), None)
     return {
         "map": personal_map(state, [p for p in state["patients"] if p["id"] in cases], tasks, role),
+        "simulation": state["simulation"], "presenting": state["presentation"].get("formal", False),
+        "mine": mine, "ack_timeout": state["ack_timeout"],
+        "member": {k: v for k, v in selected.items() if k != "control_owner"},
+        "taken": [m["id"] for m in state["staff"] if m.get("controlled")],
+        "offers": [{**offer, "patient": next((p["code"] for p in state["patients"]
+                                             if p["id"] == offer["patient_id"]), "")}
+                   for offer in state["offers"]] if mine and selected["mode"] == "Manual" and not tasks else [],
+        "duty": [t for t in state["tasks"] if t["nurse"] == role and t["status"] == "done"][-20:],
+        "alerts": [e for e in state["events"] if role in e["message"] and e["kind"] != "reaper"][:15],
         **meta, "role": role, "tasks": tasks, "room": room, "doctor": doctor, "can_triage": can_triage,
         "primary_cases": [public_patient(p, True) for p in [*state["patients"], *state["care_archive"]]
                           if doctor and p["primary_doctor_id"] == role],
-        "cases": [public_patient(p, True) for p in state["patients"] if p["id"] in cases],
+        "cases": [public_patient(p, not guest) for p in state["patients"] if p["id"] in cases],
         "triage": [public_patient(p, True) for p in state["patients"]
                    if can_triage and p["status"] == "triage" and not p["ambulance"]],
         "nearby": [public_patient(p) for p in state["patients"]
@@ -553,13 +591,46 @@ async def login(body: Login, request: Request):
     if not (user_ok and password_ok):
         raise HTTPException(401, "院內帳號或密碼錯誤。")
     request.session["staff"] = True
+    request.session.setdefault("player", secrets.token_hex(32))
     return {"ok": True}
 
 
 @app.post("/api/staff/logout")
 async def logout(request: Request):
     request.session.pop("staff", None)
+    request.session.pop("guest", None)
+    request.session.pop("player", None)
     return {"ok": True}
+
+
+@app.post("/api/demo/access")
+async def access(body: Access, request: Request):
+    require_demo()
+    require_staff(request.session)
+    return await core("ACCESS", int(body.registration), int(body.guests), body.instance)
+
+
+@app.post("/api/staff/join")
+async def join(request: Request):
+    require_demo()
+    if not (await core("STATE"))["access"]["guests"]:
+        raise HTTPException(403, "本場未開放訪客接管。")
+    request.session["guest"] = True
+    request.session.setdefault("player", secrets.token_hex(32))
+    return {"ok": True}
+
+
+@app.post("/api/staff/control")
+async def control(body: Player, request: Request):
+    staff = request.session.get("staff")
+    if not staff and not (DEMO and request.session.get("guest")):
+        raise HTTPException(401, "請先加入。")
+    if body.role not in NURSES:
+        raise HTTPException(403, "醫師為自動模式。")
+    owner = request.session.setdefault("player", secrets.token_hex(32))
+    return await core("PLAYER", body.role, owner, body.instance, body.action, body.version,
+                      display_name(body.display_id), "staff" if staff else "guest",
+                      body.target, body.lease, body.phase, body.destination)
 
 
 @app.post("/api/staff/task/{task_id}")

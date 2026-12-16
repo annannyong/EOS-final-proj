@@ -101,6 +101,7 @@ function render(state) {
     </section>${rescueMarkup(task)}${patient.care_history.length ? `<details id="patient-care" class="panel">
       <summary>照護與交接紀錄</summary><ol>${patient.care_history.map(entry =>
         `<li>${careEvent[entry.event]}・${entry.actor || "—"}・${locationName(entry.location)}</li>`).join("")}</ol></details>` : ""}` :
+    state.registration_open === false ? '<section class="panel">本場暫停掛號，請等候主持人開放。</section>' :
     `<section class="panel"><h2>新增掛號</h2>
       <form id="registration" class="stack">
         <small>僅限虛構資料，請勿填寫真實姓名或病歷。</small>

@@ -311,3 +311,48 @@ class FinalDemoTest(unittest.TestCase):
                 self.assertFalse(transfer["from_return"])
                 self.assertEqual(transfer["origin"], "AMB")
                 self.assertEqual(transfer["empty_leg_ms"], 0)
+
+    def test_full_er_keeps_ambulance_cart_until_replacement_reaches_bay(self):
+        with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            act(client, "prepare", 6)
+            act(client, "run")
+            key(client, "B")
+            case = next(p for p in dashboard(client)["patients"] if p["ambulance"])
+            crew = cart = approach = None
+            waiting = 0
+            for _ in range(115):
+                state = advance(client, 1)
+                p = next(p for p in state["patients"] if p["id"] == case["id"])
+                active = [t for t in state["tasks"] if t["status"] != "done"]
+                self.check_resources(dict(tasks=active))
+                task = next((t for t in active if t["kind"] == "transport" and t["patient_id"] == p["id"]), None)
+                if task and task["reception"]:
+                    crew, cart = task["nurse"], task["trolley"]
+                if not p["ambulance_triaged"]:
+                    continue
+                self.assertIsNotNone(cart)
+                self.assertEqual(p["trolley"], cart)
+                resource = next(c for c in state["trolleys"] if c["id"] == cart)
+                self.assertEqual(resource["patient_id"], p["id"])
+                self.assertEqual(p["location"], "AMB")
+                if p["status"] == "wait_er":
+                    waiting += 1
+                    self.assertEqual(resource["location"], "AMB")
+                if not task:
+                    continue
+                self.assertEqual(task["trolley"], cart)
+                self.assertTrue(task["reuse_trolley"])
+                self.assertEqual(resource["task_id"], task["id"])
+                if task["status"] == "en_route":
+                    self.assertNotEqual(task["nurse"], crew)
+                    self.assertGreater(task["approach_ms"], 0)
+                    self.assertEqual(task["empty_leg_ms"], 0)
+                    approach = task
+                if task["status"] == "picked_up":
+                    self.assertGreater(waiting, 0)
+                    self.assertIsNotNone(approach)
+                    self.assertEqual(task["lease"], approach["lease"])
+                    self.assertGreaterEqual(task["arrival_at"] - approach["route_at"], approach["approach_ms"])
+                    break
+            else:
+                self.fail("ER never received the waiting ambulance transfer")

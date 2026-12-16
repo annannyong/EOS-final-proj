@@ -1,3 +1,4 @@
+import { personal } from "./mobile.js";
 import { $, $$, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, roleName, stream,
   conditionStatus, doctorDuty, careEvent, surgeryUrgency, taskStatus, transportPhase, urgentKind } from "./shared.js";
 
@@ -170,19 +171,100 @@ function showSurgeryUrgency(form) {
   if (field) field.hidden = form.elements.outcome.value !== "surgery";
 }
 
+let current, connected = false;
+const endpoint = "/api/staff/control";
+function command(action, fields = {}) {
+  return { role, action, instance: current.instance, version: current.member.control_version, ...fields };
+}
+function controls(state) {
+  if (!state.member || !state.simulation?.configured) return "";
+  const {mode, display_id, controlled} = state.member;
+  if (state.doctor) return state.presenting ? "<p>Auto · 醫師觀察視角</p>" : "";
+  const taken = controlled && !state.mine;
+  return `<div class="stack" id="nurse-controls">
+    <p>${pill(mode)} ${controlled ? escapeHtml(display_id || role) + (state.mine ? " · 由你操作" : " · 已被接管") : "中央排程與執行"}</p>
+    ${taken ? "" : `<label>值勤暱稱<input id="player-name" maxlength="16" placeholder="${role}" value="${escapeHtml(display_id)}"></label>
+    <div class="buttons">${["Auto", "Assisted", "Manual"].map(m =>
+      `<button data-mode="${m}" aria-pressed="${mode === m}" class="${mode === m ? "" : "secondary"}" ${mode === m ? "disabled" : ""}>${m}</button>`).join("")}</div>
+    <small>Assisted 接中央派單，Manual 自主領單。緊急調度優先，失聯 15 秒交回 Auto。</small>`}
+  </div>`;
+}
+
+function work(task, state) {
+  const {status, kind} = task;
+  const clock = state.simulation.clock_ms;
+  const seconds = Math.max(0, Math.ceil((task.due - clock) / 1000));
+  const phase = transportPhase[task.phase] || taskStatus[status];
+  let step = "";
+  if (status === "assigned") step = "接單並出發";
+  if (status === "en_route" && kind !== "triage" && !task.return_only)
+    step = kind === "transport" ? "確認接人" : "確認抵達";
+  if (status === "picked_up") step = "確認送達";
+  if (status === "arrived" && !task.handoff && (kind !== "support" || task.waiting_support))
+    step = task.reception ? "完成入口檢傷" : "完成評估與回報";
+  const ready = state.simulation.running && (status === "assigned" || (!seconds &&
+    (kind !== "transport" || status !== "en_route" || task.pickup_ready)));
+  const timeout = Math.max(0, state.ack_timeout - Math.floor((clock - task.assigned_sim) / 1000));
+  return `<section class="panel stack ${task.priority < 2 ? "aid" : ""}">
+    <h2>#${task.id} · ${kindName[kind]} ${task.patient || ""}</h2>
+    <p>${task.claimed ? "自主領單" : "中央派工"} · P${task.priority} · ${phase}</p>
+    <p>${locationName(task.location)}${task.destination ? " → " + locationName(task.destination) : ""} ${task.trolley || ""}</p>
+    ${status === "picked_up" ? "<strong>🔒 載人轉送中，不可搶占</strong>" : ""}
+    ${task.handoff ? "<p>等待安全交接</p>" : ""}
+    ${task.park_destination ? `<p>安全停放 → ${task.park_destination}</p>` : ""}
+    ${task.preempted_task ? `<p>搶占原任務 #${task.preempted_task}</p>` : ""}
+    ${state.mine && step ? `<button data-confirm="${task.id}" data-phase="${status}" data-lease="${task.lease}" ${ready ? "" : "disabled"}>
+      ${step}${!state.simulation.running ? " · 已暫停" : status === "assigned" ? " · " + timeout + "s" : seconds ? " · " + seconds + "s" : ""}</button>` : ""}
+  </section>`;
+}
+
+function center(state) {
+  const {member, tasks, doctor, offers} = state;
+  if (doctor) return `<section class="panel stack"><h2>${locationName(doctor.location)} · 自動診療</h2>
+    <p>${doctorDuty[doctor.duty] || patientStatus[doctor.duty] || doctor.duty}</p>
+    ${state.cases.map(p => `<p>${p.code} · ${patientStatus[p.status]}</p>`).join("")}</section>`;
+  const choices = offers.map(o => `<button class="secondary" data-claim="${o.id}" data-kind="${o.kind}"
+    data-lease="${o.lease}" data-destination="${o.destination}">P${o.priority} · ${kindName[o.kind]} ${o.patient} → ${locationName(o.destination)}</button>`).join("");
+  return tasks.map(t => work(t, state)).join("") || `<section class="panel stack">${state.mine && member.mode === "Manual" ?
+    "<h2>可領任務</h2>" + (choices || "<p>等待符合優先權與資源條件的工作。</p>") :
+    "<p>目前待命，等待中央派工。</p>"}</section>`;
+}
+
+function updatePersonal(state) {
+  const {member, doctor, tasks, alerts, duty} = state;
+  const summary = t => `#${t.id} · ${kindName[t.kind]} ${t.patient || ""} · ${t.claimed ? "自主領單" : "中央派工"}`;
+  $("#attributes").innerHTML = `<section class="panel stack"><h2>${escapeHtml(member.display_id || role)} · ${member.mode || "Auto"}</h2>
+    <p>${locationName(member.location)} · ${member.status === "busy" ? "值勤中" : "待命"}</p>
+    ${tasks.map(t => `<p>${summary(t)} · ${taskStatus[t.status]} → ${locationName(t.park_destination || t.destination || t.location)} ${t.trolley || ""}</p>`).join("")}
+    ${doctor ? center(state) : ""}</section>`;
+  $("#inbox").innerHTML = `<h2>值勤通知</h2>${tasks.map(t => `<p>${summary(t)} · ${taskStatus[t.status]}</p>`).join("")}
+    ${alerts.map(e => `<p>${escapeHtml(e.message)}</p>`).join("") || "<small>尚無新訊息</small>"}`;
+  $("#journal").innerHTML = `<h2>本場值勤紀錄</h2>${(doctor ?
+    state.primary_cases.map(p => `<p>${p.code} · ${patientStatus[p.status]}</p>`) :
+    duty.map(t => `<p>${summary(t)} · ${locationName(t.location)}</p>`)).join("") || "<p>尚無完成紀錄</p>"}`;
+}
+
 function render(state) {
+  current = state;
+  personal(state, state.role === role ? role : null);
+  if (state.member && state.role === role) updatePersonal(state);
   if (!state.authenticated) {
     identity.innerHTML = "";
     currentRole = "";
   } else if (state.roles?.length) {
-    if (!state.roles.includes(role)) role = state.roles.includes("N03") ? "N03" : state.roles[0];
-    const identityKey = role + ":" + state.roles.join(",");
+    if (!state.roles.includes(role)) {
+      role = state.roles.includes("N03") ? "N03" : state.roles[0];
+      sessionStorage.setItem("er-role", role);
+      feed.start();
+      return;
+    }
+    const identityKey = JSON.stringify([role, state.instance, state.roles, state.taken, state.member?.control_version, state.mine, state.simulation?.configured, state.presenting]);
     if (currentRole !== identityKey) {
       identity.innerHTML = `<section class="panel stack">
         <h2 class="identity-heading">目前身分：${role} ${roleName(role)}</h2>
         <div class="role-controls"><label>切換角色<select id="role">
-          ${state.roles.map(id => `<option ${id === role ? "selected" : ""} value="${id}">${id} ${roleName(id)}</option>`).join("")}
-        </select></label><button id="logout" class="secondary">登出</button></div></section>`;
+          ${state.roles.map(id => `<option ${id === role ? "selected" : ""} value="${id}">${id} ${roleName(id)}${state.taken?.includes(id) ? " · 已接管" : ""}</option>`).join("")}
+        </select></label><button id="logout" class="secondary">登出</button></div>${controls(state)}</section>`;
       currentRole = identityKey;
     }
   }
@@ -192,18 +274,19 @@ function render(state) {
     markup = `<section class="panel"><h2>院內登入</h2><form class="stack" data-action="login">
       <label>帳號<input name="username" autocomplete="username" required></label>
       <label>密碼<input type="password" name="password" autocomplete="current-password" required></label>
-      <button>登入</button></form></section>`;
+      <button>登入</button></form>
+      ${state.guests_open ? '<button id="join-guest" class="secondary">訪客加入護理團隊</button>' : ""}</section>`;
   } else if (!state.online || state.role !== role) {
     markup = '<section class="panel">等待 RPi 同步醫護任務。</section>';
   } else {
-    markup = state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) +
+    markup = state.presenting || state.member.controlled || state.guest ? center(state) : state.tasks.map(task => taskCard(task, state)).join("") + triagePanel(state) +
       reviewPanel(state) + roomPanel(state) + primaryPanel(state);
     if (state.suspended.length)
       markup += `<section class="panel"><h2>任務搶占通知</h2>${state.suspended.map(task =>
         `<p>#${task.id} ${kindName[task.kind]}・${taskStatus[task.status]}（緊急任務 #${task.interrupted_by}）</p>`).join("")}</section>`;
-    if (role.startsWith("D") && !state.room)
+    if (role.startsWith("D") && !state.room && !state.presenting)
       markup += '<section class="panel"><h2>支援待命</h2><p class="muted">支援任務指派後會顯示在這裡。</p></section>';
-    if (state.demo) markup += `<section class="panel"><details id="demo"><summary>展示控制</summary><div class="stack">
+    if (state.demo && !state.guest && !state.presenting) markup += `<section class="panel"><details id="demo"><summary>展示控制</summary><div class="stack">
       <p class="muted">載入場景會清除目前的展示資料。</p><div class="buttons">
       <button class="secondary" data-demo="consult">載入 P08 看診與求助</button>
       <button class="secondary" data-demo="routine">載入 P07 一般看診</button>
@@ -232,7 +315,24 @@ function render(state) {
   lastMarkup = markup;
 }
 
-const feed = stream("staff", render, () => role);
+const feed = stream("staff", render, () => role, status => { connected = status === "online"; });
+setInterval(() => {
+  if (connected && !busy && current?.mine && current.role === role)
+    request(endpoint, command("heartbeat")).catch(() => feed.refresh());
+}, 4000);
+async function release() {
+  if (current?.mine && current.role === role) {
+    try { await request(endpoint, command("Auto")); }
+    catch { notice("連線中斷，控制權將在租約到期後交回。", true); }
+  }
+}
+window.addEventListener("pagehide", () => {
+  connected = false;
+  if (current?.mine && current.role === role)
+    fetch(endpoint, { method: "POST", keepalive: true, headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(command("Auto")) }).catch(() => {});
+});
+window.addEventListener("pageshow", e => { if (e.persisted) feed.start(); });
 feed.start();
 
 async function run(url, body, restart = false, message = "") {
@@ -252,17 +352,25 @@ async function run(url, body, restart = false, message = "") {
   }
 }
 
-identity.addEventListener("change", (event) => {
+identity.addEventListener("change", async (event) => {
   if (event.target.id !== "role") return;
-  role = event.target.value;
+  const target = event.target.value;
+  await release();
+  role = target;
   sessionStorage.setItem("er-role", role);
   notice();
   content.innerHTML = '<section class="panel">正在載入角色任務…</section>';
   lastMarkup = "";
   feed.start();
 });
-identity.addEventListener("click", (event) => {
-  if (event.target.id === "logout") run("/api/staff/logout", {}, true);
+identity.addEventListener("click", async (event) => {
+  if (event.target.id === "logout") {
+    await release();
+    run("/api/staff/logout", {}, true);
+  }
+  const mode = event.target.dataset.mode;
+  if (mode && current?.member && current.role === role)
+    run(endpoint, command(mode, {display_id: $("#player-name").value}));
 });
 content.addEventListener("change", event => {
   if (event.target.name === "outcome") showSurgeryUrgency(event.target.form);
@@ -289,6 +397,14 @@ content.addEventListener("submit", (event) => {
   });
 });
 content.addEventListener("click", (event) => {
+  if (event.target.id === "join-guest") return run("/api/staff/join", {}, true);
+  const data = event.target.dataset;
+  if (current?.mine && current.role === role && (data.claim || data.confirm)) {
+    return run(endpoint, command(data.claim ? "claim" : "confirm", {
+      target: Number(data.claim || data.confirm), lease: Number(data.lease),
+      phase: data.kind || data.phase, destination: data.destination || "",
+    }));
+  }
   const scenario = event.target.closest("[data-demo]")?.dataset.demo;
   if (scenario === "bell") run("/api/demo/bell", {}, false, "RPi 已收到候診區 A 的求助鈴。");
   else if (scenario) run("/api/demo/load", { scenario }, false, "已載入展示場景。");

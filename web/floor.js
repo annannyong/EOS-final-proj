@@ -687,7 +687,7 @@ export function createFloor() {
         actor.data = member;
       }
     }
-    const visible = new Set();
+    const visible = new Set(state.staff.map(m => m.id));
     for (const patient of state.patients) {
       const actor = actorFor(patient.code, "patient", patient.simulated);
       actor.data = patient;
@@ -695,7 +695,7 @@ export function createFloor() {
       visible.add(actor.id);
     }
     for (const [id, actor] of actors) {
-      if (actor.type === "patient" && !visible.has(id)) {
+      if (!visible.has(id)) {
         actor.line?.remove();
         actor.element.remove();
         actors.delete(id);
