@@ -89,6 +89,25 @@ static void check_presentation(void)
     submit_event(BELL, NULL, NULL);
 }
 
+static void check_reset(void)
+{
+    char instance[64], command[LINE_SIZE];
+    check_presentation();
+    core_request("STATE");
+    assert(sscanf(reply, "{\"instance\":\"%63[0-9-]", instance) == 1);
+    snprintf(command, sizeof(command), "PRESENTATION\tsystem_reset\t9\t1\t0\t42\tconfirm\t%s", instance);
+    core_request(command);
+    core_request("STATE");
+    assert(strstr(reply, "\"reaper_revealed\":false"));
+    assert(!strstr(reply, instance));
+    assert(sscanf(reply, "{\"instance\":\"%63[0-9-]", instance) == 1);
+    snprintf(command, sizeof(command), "PRESENTATION\tprepare\t0\t2\t5\t42\tnone\t%s", instance);
+    core_request(command);
+    submit_keypad('0', KEY_PRESS);
+    submit_keypad('B', KEY_PRESS);
+    submit_event(BELL, NULL, NULL);
+}
+
 int main(int argc, char **argv)
 {
     check_filter();
@@ -106,6 +125,12 @@ int main(int argc, char **argv)
     }
     if (argc > 1 && !strcmp(argv[1], "presentation")) {
         check_presentation();
+        core_request("STATE");
+        puts(reply);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "reset")) {
+        check_reset();
         core_request("STATE");
         puts(reply);
         return 0;

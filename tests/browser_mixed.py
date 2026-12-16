@@ -18,7 +18,7 @@ def main():
             dashboard = staff_context.new_page()
             errors = []
             dashboard.on("pageerror", lambda error: errors.append(str(error)))
-            dashboard.goto(BASE + "/dashboard")
+            dashboard.goto(BASE + "/dashboard?developer=1")
             controls = dashboard.locator("#simulation-controls")
             expect(controls).to_be_visible()
             controls.get_by_label("初始病患").fill("10")

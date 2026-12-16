@@ -100,6 +100,7 @@ def run_case(path, log, seed, strategy, schedule, config, burst):
     wall_start = time.monotonic()
     with services(log, strategy=strategy, experiment=True, timing=config.get("timing", "fixed"),
                   role_aware=config.get("role_aware", False)) as client:
+        client.http("/api/demo/simulation", dict(action="aging", aging_interval=config.get("aging_interval", 60)))
         client.http("/api/demo/simulation", dict(action="start", seed=seed,
                                                  initial=config["initial"], speed=1, interval=30))
         state = client.core("STATE")
@@ -181,6 +182,7 @@ def main(experiment):
     if args.strategy and experiment != "exp2":
         parser.error("--strategy applies to exp2")
     config = json.loads(args.config.read_text())
+    config.setdefault("aging_interval", 60)
     phase = "pilot" if args.pilot else "formal"
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + phase + "-" + uuid4().hex[:6]
     output = ROOT / "exp" / "results" / experiment / run_id

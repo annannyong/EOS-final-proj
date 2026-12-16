@@ -66,10 +66,12 @@ export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[char]);
 
+let currentInstance;
+
 export async function request(url, body) {
   const options = body === undefined ? {} : {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(currentInstance ? { "X-ER-Instance": currentInstance } : {}) },
     body: JSON.stringify(body),
   };
   let response;
@@ -99,10 +101,16 @@ export function stream(view, onUpdate, getRole = () => "", onTransport = () => {
   const query = () => `?role=${encodeURIComponent(getRole())}${developer ? "&developer=1" : ""}`;
 
   function consume(state) {
+    if (state.instance && currentInstance) {
+      const [server, epoch] = state.instance.split("-");
+      const [lastServer, lastEpoch] = currentInstance.split("-");
+      if (server === lastServer && Number(epoch) < Number(lastEpoch)) return;
+    }
     if (state.online && latest?.online && latest.instance === state.instance &&
         (latest.revision > state.revision ||
          (latest.revision === state.revision && latest.clock_ms > state.clock_ms))) return;
     latest = state;
+    if (state.instance) currentInstance = state.instance;
     const indicator = $("#connection");
     indicator.className = `connection ${state.online ? "online" : "offline"}`;
     indicator.textContent = state.online ? "RPi 已連線" : "RPi 連線中斷";

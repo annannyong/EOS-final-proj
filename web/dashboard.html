@@ -12,7 +12,7 @@
 <body data-view="dashboard">
   <header class="top">
     <a class="brand" href="/dashboard"><span class="mark" aria-hidden="true">+</span><span>ER Command <small>急診掛號與即時調度</small></span></a>
-    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a href="#clinic-schedule">診間排程 ↓</a><a id="simulation-link" href="#simulation" hidden>模擬控制 ↓</a></nav>
+    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a href="#clinic-schedule">診間排程 ↓</a><a id="simulation-link" href="#simulation" hidden>進階設定 ↓</a></nav>
     <span id="connection" class="connection" role="status">連線中…</span>
   </header>
   <main class="dashboard">
@@ -21,54 +21,33 @@
       <div id="metrics" class="metrics" aria-label="急診概況"></div>
     </div>
     <p id="notice" class="notice" role="status" hidden></p>
-    <details id="presentation" class="panel presentation" hidden open>
-      <summary><strong>Scenario-based Live Demonstration</strong> <span id="presentation-status" class="pill"></span></summary>
-      <p id="presentation-login"><a href="#simulation">登入院內帳號以操作展示 ↓</a></p>
+    <section id="presentation" class="panel presentation" aria-labelledby="presentation-title" hidden>
+      <div class="panel-heading"><h2 id="presentation-title">期末展示 <span id="presentation-current"></span></h2><output id="presentation-status" class="pill" aria-live="polite"></output></div>
+      <form id="simulation-login" class="simulation-form" hidden>
+        <label>院內帳號<input name="username" autocomplete="username" required></label>
+        <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
+        <button>登入啟用控制</button>
+      </form>
       <form id="presentation-controls" class="simulation-form" hidden>
-        <label>目前情境<select name="stage"></select></label>
-        <label>Random Seed<input name="presentation_seed" type="number" min="1" max="2147483647" value="42" required></label>
+        <label>展示情境<select name="stage"></select></label>
         <label>模擬速度<select name="presentation_speed">
-          <option value="1">1×</option><option value="2">2×</option><option value="3" hidden>3×</option><option value="4">4×</option>
+          <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
         </select></label>
-        <label>到院間隔（秒）<input name="presentation_interval" type="number" min="2" max="30" value="10" required></label>
-        <label><input type="checkbox" name="presentation_arrivals" checked> 自動到院</label>
-        <div class="buttons form-actions">
-          <button name="action" value="initialize">初始化情境</button>
-          <button name="action" value="continue" class="secondary">沿用目前狀態</button>
-          <button name="action" value="run">開始／繼續</button>
-          <button name="action" value="pause" class="secondary">暫停</button>
-          <button name="action" value="previous" class="secondary">上一個情境</button>
-          <button name="action" value="next" class="secondary">下一個情境</button>
-          <button name="action" value="reset_scenario" class="secondary">重設目前情境</button>
-          <button name="action" value="reset_all" class="secondary">重設全部模擬</button>
-          <button name="action" value="exit" class="secondary">結束展示</button>
+        <div class="buttons">
+          <button name="action" value="run" id="presentation-play">開始展示</button>
+          <button name="action" value="replay" class="secondary">重新展示目前情境</button>
+          <button name="action" value="system_reset" class="secondary">System Reset</button>
         </div>
       </form>
       <div id="presentation-details" hidden>
-        <h3 id="presentation-current"></h3>
-        <dl class="scenario-guidance">
-          <div><dt>初始條件</dt><dd id="presentation-conditions"></dd></div>
-          <div><dt>如何操作</dt><dd id="presentation-action"></dd></div>
-          <div><dt>觀察位置</dt><dd id="presentation-location"></dd></div>
-          <div><dt>預期行為</dt><dd id="presentation-expected"></dd></div>
-          <div><dt>實際結果</dt><dd id="presentation-result"></dd></div>
-        </dl>
-        <div class="buttons">
-          <button id="presentation-jump" class="secondary" type="button">前往觀察位置</button>
-          <button id="presentation-case" class="secondary" type="button" hidden>聚焦案例</button>
-        </div>
+        <p id="presentation-action"></p>
+        <p id="presentation-result" class="muted"></p>
         <form id="presentation-incidents" class="buttons" hidden>
-          <button value="timeout" data-stage="4">安排接單逾時</button>
+          <button value="bell" data-stage="4">模擬緊急按鈴</button>
           <button value="ambulance" data-stage="5">救護車抵達</button>
-          <label id="presentation-observation" hidden>留觀病患<select name="patient" aria-label="留觀病患"></select></label>
-          <button value="round" data-stage="7">安排巡房</button>
-          <button value="review" data-stage="7">安排複診</button>
-          <button value="busy_consultation" data-stage="7">主責醫師忙碌時安排複診</button>
-          <button value="crisis" data-stage="7" class="secondary">要求緊急評估</button>
-          <button value="batch" data-stage="8">新增 5 位病患</button>
+          <button value="crisis" data-stage="7" class="secondary">觸發留觀異常</button>
           <button value="burst" data-stage="8">突發到院</button>
-          <button value="faster" data-stage="8" class="secondary">增加到院速率</button>
-          <button value="normal" data-stage="8" class="secondary">恢復正常速率</button>
+          <button value="drain" data-stage="8" class="secondary">關閉自動到院</button>
         </form>
       </div>
       <p id="presentation-feedback" role="status" class="muted" hidden></p>
@@ -80,7 +59,7 @@
             <a id="presentation-patient-url"></a><p id="presentation-qr-error" role="status" hidden></p></div>
         </div>
       </details>
-    </details>
+    </section>
     <div class="dashboard-grid">
       <section class="panel map-panel" aria-labelledby="map-title">
         <div class="panel-heading map-heading">
@@ -224,26 +203,8 @@
         <div id="suspended-tasks" class="operation-list"></div>
       </section>
     </div>
-    <details id="demo-controller" class="panel controller-panel" hidden>
-      <summary>開發工具</summary>
-      <div class="controller-content">
-        <div class="keypad" id="virtual-keypad" aria-label="4×4 虛擬薄膜鍵盤"></div>
-        <div class="controller-information">
-          <label><input id="pc-keypad" type="checkbox"> 開啟 PC 鍵盤控制</label>
-          <p id="controller-connection"></p>
-          <p id="controller-state"></p>
-          <p id="controller-result" role="status"></p>
-          <p id="controller-stats"></p>
-        </div>
-      </div>
-    </details>
-    <section id="simulation" class="panel simulation" aria-labelledby="simulation-title" hidden>
-      <div class="panel-heading"><h2 id="simulation-title">自動模擬</h2><span class="pill" id="simulation-status"></span></div>
-      <form id="simulation-login" class="simulation-form" hidden>
-        <label>院內帳號<input name="username" autocomplete="username" required></label>
-        <label>密碼<input name="password" type="password" autocomplete="current-password" required></label>
-        <button>登入啟用控制</button>
-      </form>
+    <details id="simulation" class="panel simulation" hidden>
+      <summary><strong>進階設定</strong> <span class="pill" id="simulation-status"></span></summary>
       <form id="resource-controls" class="simulation-form" hidden>
         <label>護理師<input name="nurses" type="number" min="3" max="9" required></label>
         <label>一般診療醫師<input name="doctors" type="number" min="1" max="3" required></label>
@@ -253,12 +214,12 @@
         <label>移動推床<input name="trolleys" type="number" min="1" max="10" required></label>
         <button>套用資源配置</button>
       </form>
-      <form id="emergency-controls" class="simulation-form" hidden>
+      <form id="emergency-controls" class="simulation-form" data-legacy hidden>
         <label>指定病患<select name="patient" required></select></label>
         <button class="secondary">觸發緊急求助</button>
       </form>
       <details id="care-tools" class="care-tools" hidden>
-        <summary>留觀參數與展示情境</summary>
+        <summary>留觀參數</summary>
         <form id="care-settings" class="simulation-form">
           <label>巡房間隔（秒）<input name="round_interval" type="number" min="1" max="3600" required></label>
           <label>巡房評估最短（秒）<input name="round_min" type="number" min="1" max="3600" required></label>
@@ -271,7 +232,7 @@
           <label>急救後手術機率（%）<input name="surgery_rate" type="number" min="0" max="100" required></label>
           <div class="buttons form-actions"><button>套用留觀模擬參數</button></div>
         </form>
-        <form class="simulation-form" id="care-scenario">
+        <form class="simulation-form" id="care-scenario" data-legacy hidden>
           <label>留觀病患<select name="patient"></select></label>
           <label>留觀情境<select name="event">
             <option value="review">留觀病患需要複診</option><option value="crisis">留觀病患突然危急</option>
@@ -283,20 +244,23 @@
         </form>
       </details>
       <form id="simulation-controls" class="simulation-form" hidden>
-        <details class="simulation-settings" open><summary>Simulation Settings</summary><div class="simulation-form">
+        <div class="simulation-form">
         <label>Random Seed<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
-        <label>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>
+        <label data-legacy hidden>初始病患<input name="initial" type="number" min="5" max="30" value="15" required></label>
         <label>到院間隔（秒）<input name="interval" type="number" min="2" max="30" value="8" required></label>
-        <label>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
-        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="60" required></label>
+        <label data-legacy hidden>模擬速度<select name="speed"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+        <label>一般候診 Aging 間隔（秒）<input name="aging_interval" type="number" min="1" max="3600" value="15" required></label>
         <div class="buttons form-actions"><button name="action" value="aging" class="secondary">套用 Aging 間隔</button></div>
         <label>自動新增病患<select name="auto_arrivals"><option value="true">ON</option><option value="false">OFF・Drain</option></select></label>
         <div class="buttons form-actions"><button name="action" value="arrivals">套用自動到院</button></div>
-        </div></details>
+        </div>
+        <div class="buttons form-actions">
+          <button name="action" value="configure" class="secondary">套用到院間隔</button>
+        </div>
+        <div data-legacy hidden>
         <div class="buttons form-actions">
           <button name="action" value="start">開始</button>
           <button name="action" value="pause" class="secondary">暫停</button>
-          <button name="action" value="configure" class="secondary">套用間隔／速度</button>
           <button name="action" value="reset" class="secondary">重設模擬場景</button>
         </div>
         <div class="buttons sim-incidents">
@@ -322,9 +286,23 @@
           <label>突發人數<input name="burst_count" type="number" min="1" max="30" value="28"></label>
           <button name="action" value="congestion">啟動 H・擁塞與恢復</button>
         </div></details></details>
+        </div>
         <p id="simulation-feedback" role="status" class="simulation-feedback" hidden></p>
       </form>
-    </section>
+      <details id="demo-controller" class="panel controller-panel" hidden>
+        <summary>開發工具</summary>
+        <div class="controller-content">
+          <div class="keypad" id="virtual-keypad" aria-label="4×4 虛擬薄膜鍵盤"></div>
+          <div class="controller-information">
+            <label><input id="pc-keypad" type="checkbox"> 開啟 PC 鍵盤控制</label>
+            <p id="controller-connection"></p>
+            <p id="controller-state"></p>
+            <p id="controller-result" role="status"></p>
+            <p id="controller-stats"></p>
+          </div>
+        </div>
+      </details>
+    </details>
     <div class="monitor-grid">
       <section class="panel monitor" aria-labelledby="resource-title">
         <details open><summary>資源與績效明細</summary>

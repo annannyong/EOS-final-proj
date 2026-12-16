@@ -33,6 +33,7 @@
 #define CORRIDOR_BAYS 3
 #define WAITING_SEATS 20
 #define CARE_EVENTS 32
+#define DEFAULT_AGING_SECONDS 15
 #define CARE_ARCHIVE 48
 #define REVIEW_DELEGATION_MS 15000
 #define SYMPTOMS 481
@@ -105,7 +106,7 @@ struct patient {
     bool needs_bed, needs_er, needs_surgery, simulated, ambulance, auto_managed, staff_managed;
     enum patient_status previous_care;
     bool waiting_support_requested, force_er_on_help, completed_care, demo_surgery;
-    int rescue_id, demo_scenario, reception_task;
+    int rescue_id, demo_scenario, reception_task, treatment_ms;
     bool ambulance_triaged;
     int64_t ambulance_at, due;
     struct movement movement;
@@ -156,7 +157,7 @@ struct task {
     int64_t suspended_at, remaining_ms, safe_at;
     struct checkpoint redirect, checkpoint;
     struct route approach, parking_path;
-    int cart_origin, park_destination, parking_ms, approach_ms, empty_leg_ms;
+    int cart_origin, park_destination, parking_ms, approach_ms, empty_leg_ms, service_ms;
     bool parking_simulated, cancel_after_park, waiting_support, handoff;
     bool reuse_trolley, return_only, from_return, reception;
     enum source source;
@@ -199,10 +200,12 @@ static struct {
 static int rooms[ROOMS], beds[BEDS], trolleys[TROLLEYS], procedures[PROCEDURES], waiting_bays[WAITING_BAYS];
 static struct doctor_work doctor_jobs[CLINIC_ROOMS + 1];
 static struct movement doctor_movement[CLINIC_ROOMS + 1];
-static struct {
+struct care_config {
     int round_interval, round_min, round_max, observation_min, observation_max, postoperative_min, postoperative_max;
     int abnormal_rate, surgery_rate;
-} care_settings = {30, 3, 5, 60, 120, 90, 180, 8, 5};
+};
+#define DEFAULT_CARE_CONFIG {30, 3, 5, 60, 120, 90, 180, 8, 5}
+static struct care_config care_settings = DEFAULT_CARE_CONFIG;
 static struct {
     int rounds, overdue, reviews, interruptions, resumes, repeat_er, stays[2], specialist_wait_count[2];
     int64_t round_delay, review_response, paused_room_ms, stay_duration[2], specialist_wait[2];
@@ -241,9 +244,11 @@ static const char *configure_resources(char **args);
 static struct movement support_movement[PROCEDURES];
 static int history_count, revision, scene, next_case, next_task, next_lease, next_bed_order;
 static int next_number = 1, ack_timeout, walk_ms, phone_registrations;
-static int aging_interval = 60;
+static int aging_interval = DEFAULT_AGING_SECONDS;
 static struct {
-    int stage, previous_aging;
+    int stage, focus_patient, called_priority;
+    int64_t called_wait_ms;
+    bool formal, started;
     int cases[9][NURSES];
     bool prepared[9];
     int tracked_task[9];
@@ -305,6 +310,7 @@ static int yellow_threshold = 5, red_threshold = 10, up_ms = 3000, down_ms = 500
 static int64_t nurse_busy[NURSES + 1], reserve_routine_ms;
 static unsigned nurse_assignments[NURSES + 1], cross_role;
 static void update_congestion(void);
+static void scheduler_tick(void);
 static int attack_cooldown_ms, attack_duration_ms;
 static void reset_controller(void);
 static void hide_reaper(void);
@@ -322,6 +328,8 @@ struct statistics {
 static struct statistics stats[2];
 static int64_t now;
 static char instance[64];
+static uint64_t instance_start;
+static atomic_uint generation;
 
 static unsigned audio_group(const struct patient *p)
 {
@@ -1469,6 +1477,12 @@ static void call_next(void)
                 call_patient(p, room);
                 *occupancy(room) = p->id;
             }
+            if (kind == GENERAL_WAIT && presentation.formal && presentation.started &&
+                presentation.stage == 2 && !presentation.focus_patient) {
+                presentation.focus_patient = p->id;
+                presentation.called_priority = entry->priority;
+                presentation.called_wait_ms = entry->elapsed;
+            }
             break;
         }
     }
@@ -1724,7 +1738,7 @@ static void triage(struct patient *p, int level, bool bed, bool er, bool automat
     if (p->needs_er) require_rescue(p, automated);
 }
 
-static void reset_demo(const char *preset)
+static void clear_hospital(void)
 {
     buzzer_cancel(~0u);
     memset(patients, 0, sizeof(patients));
@@ -1732,6 +1746,7 @@ static void reset_demo(const char *preset)
     memset(doctor_jobs, 0, sizeof(doctor_jobs));
     memset(doctor_movement, 0, sizeof(doctor_movement));
     memset(&care_stats, 0, sizeof(care_stats));
+    memset(discharged_archive, 0, sizeof(discharged_archive));
     archived_count = 0;
     memset(rooms, 0, sizeof(rooms));
     memset(beds, 0, sizeof(beds));
@@ -1742,12 +1757,7 @@ static void reset_demo(const char *preset)
     memset(nurse_place, 0, sizeof(nurse_place));
     memset(nurse_checkpoint, 0, sizeof(nurse_checkpoint));
     memset(nurse_access, 0, sizeof(nurse_access));
-    enabled_nurses = NURSES;
-    enabled_rooms = ROOMS;
-    enabled_er = ER_BEDS;
-    enabled_triage = TRIAGE_STATIONS;
-    enabled_beds = BEDS;
-    enabled_trolleys = TROLLEYS;
+    memset(history, 0, sizeof(history));
     history_count = 0;
     reset_controller();
     memset(procedures, 0, sizeof(procedures));
@@ -1764,8 +1774,43 @@ static void reset_demo(const char *preset)
     memset(nurse_assignments, 0, sizeof(nurse_assignments));
     reserve_routine_ms = cross_role = 0;
     ++scene;
-    next_number = 7;
     phone_registrations = 0;
+}
+
+static void system_reset(bool defaults)
+{
+    clear_hospital();
+    memset(&presentation, 0, sizeof(presentation));
+    queue_clock = congestion_last = 0;
+    last_queue_tick = now;
+    queue_size = critical_waiting = 0;
+    next_number = 1;
+    unsigned epoch = atomic_fetch_add(&generation, 1) + 1;
+    snprintf(instance, sizeof(instance), "%" PRIu64 "-%u", instance_start, epoch);
+    if (defaults) {
+        enabled_nurses = NURSES;
+        enabled_rooms = ROOMS;
+        enabled_er = ER_BEDS;
+        enabled_triage = TRIAGE_STATIONS;
+        enabled_beds = BEDS;
+        enabled_trolleys = TROLLEYS;
+        aging_interval = DEFAULT_AGING_SECONDS;
+        care_settings = (struct care_config)DEFAULT_CARE_CONFIG;
+    }
+    update_congestion();
+    ++revision;
+}
+
+static void reset_demo(const char *preset)
+{
+    clear_hospital();
+    enabled_nurses = NURSES;
+    enabled_rooms = ROOMS;
+    enabled_er = ER_BEDS;
+    enabled_triage = TRIAGE_STATIONS;
+    enabled_beds = BEDS;
+    enabled_trolleys = TROLLEYS;
+    next_number = 7;
     record("已載入展示場景");
     if (!strcmp(preset, "routine") || !strcmp(preset, "transport")) return;
     if (!strcmp(preset, "consult")) {
@@ -1851,7 +1896,7 @@ static bool start_visit(struct patient *p, int doctor)
         p->treatment_started_at[GENERAL_WAIT] = now;
     }
     start_care_clock(p);
-    p->due = sim.clock + 10000 + walk_ms;
+    p->due = sim.clock + (p->treatment_ms ? p->treatment_ms : 10000 + walk_ms);
     if (!p->trolley) move_patient(p, p->location, true, p->location, false);
     record("D%02d 開始診療 %c%02d", doctor, case_prefix(p), p->number);
     return true;
@@ -1989,7 +2034,7 @@ static void arrive_task(struct task *task, bool automated)
     task->route_elapsed = (task->route_simulated ? sim.clock : now) - task->route_at;
     task->arrival_simulated = automated;
     task->arrival_at = automated ? sim.clock : now;
-    task->due = sim.clock + 3500;
+    task->due = sim.clock + (task->service_ms ? task->service_ms : 3500);
     if (task->kind == ROUND) {
         struct patient *p = patient_by_id(task->patient);
         if (!task->round_started) {
@@ -2158,7 +2203,7 @@ static bool start_procedure(struct patient *p)
     if (!p->treatment_started_at[kind]) p->treatment_started_at[kind] = now;
     rescue_step(p, er ? ER_CARE : OR_CARE);
     start_care_clock(p);
-    p->due = sim.clock + (er ? 8000 : 10000);
+    p->due = sim.clock + (er && p->treatment_ms ? p->treatment_ms : er ? 8000 : 10000);
     record_event(er ? "resuscitation" : "surgery", "D%02d 開始%s｜%c%02d・N%02d",
                  ROOMS + procedure_slot(p->location) + 1, er ? "急救" : "手術",
                  case_prefix(p), p->number, support->nurse);
@@ -3856,6 +3901,58 @@ static const struct patient *current_scenario_case(int stage)
     return fallback;
 }
 
+static bool demo_clinics_busy(void)
+{
+    for (int i = 0; i < enabled_rooms; ++i) {
+        const struct patient *p = patient_by_id(rooms[i]);
+        if (!p || p->status != CONSULTING) return false;
+    }
+    return true;
+}
+
+static struct patient *demo_observation_patient(void)
+{
+    struct patient *p = patient_by_id(presentation.cases[presentation.stage - 1][0]);
+    return p && observing(p) && p->primary_doctor ? p : NULL;
+}
+
+static const char *demo_waiting(void)
+{
+    int stage = presentation.stage;
+    if (stage >= 1 && stage <= 3) {
+        if (stage == 1 && !demo_observation_patient()) return "observation";
+        if (!demo_clinics_busy()) return "clinic";
+        const struct waiting_queue queue = collect_waiting(GENERAL_WAIT);
+        bool can_prepare_peer = stage == 3 && enabled_triage > 1 && aging_interval * 1000 > walk_ms + 5000;
+        if (queue.count < (can_prepare_peer ? 3 : 2)) return "queue";
+        if (stage == 2 && queue.entries[0].priority == queue.entries[queue.count - 1].priority) return "queue";
+        if (stage == 3) {
+            for (int i = 0; i < queue.count; ++i)
+                if (queue.entries[i].patient->level == 5 && queue.entries[i].priority == 5 && !queue.entries[i].hold)
+                    return NULL;
+            return "aging";
+        }
+    } else if (stage == 4) {
+        const struct task request = {.kind = AID, .location = WAIT_A};
+        if (free_nurse(0, NULL)) return "nurses";
+        if (!preemptible_task(&request, false)) return "preemptible";
+    } else if (stage == 5) {
+        if (!available_trolley()) return "trolley";
+        if (!free_nurse(0, NULL)) return "staff";
+    } else if (stage == 6) {
+        for (int i = 0; i < enabled_er; ++i) {
+            const struct patient *p = patient_by_id(procedures[i]);
+            if (!p || p->status != RESUSCITATING) return "er";
+        }
+        if (!critical_waiting) return "er";
+    } else if (stage == 7) {
+        const struct patient *p = demo_observation_patient();
+        if (!p) return "observation";
+        if (!active_patient_task(p->id, ROUND)) return "round";
+    } else if (stage == 8 && congestion.level != GREEN) return "load";
+    return NULL;
+}
+
 static void presentation_json(struct output *out)
 {
     int stage = presentation.stage;
@@ -3864,6 +3961,7 @@ static void presentation_json(struct output *out)
         return;
     }
     const struct patient *target = current_scenario_case(stage);
+    if (presentation.focus_patient) target = scenario_case(presentation.focus_patient);
     const struct task *task = task_by_id(presentation.tracked_task[stage - 1]);
     if (task && task->patient) target = scenario_case(task->patient);
     if (!task && target) {
@@ -3907,11 +4005,13 @@ static void presentation_json(struct output *out)
     } else if (stage == 8 && !presentation.prepared[stage - 1] && !sim.running) {
         waiting = "initialize";
     }
-    if (task && (task->progress == QUEUED || task->progress == SUSPENDED) && task_wait_reason(task))
+    if (presentation.formal) waiting = presentation.started ? NULL : demo_waiting();
+    if (!presentation.formal && task && (task->progress == QUEUED || task->progress == SUSPENDED) && task_wait_reason(task))
         waiting = task_wait_reason(task);
     if (!target && task && task->patient) target = scenario_case(task->patient);
-    append(out, "{\"stage\":%d,\"initialized\":%s,\"ready\":%s,\"waiting\":",
-           stage, presentation.prepared[stage - 1] ? "true" : "false", waiting ? "false" : "true");
+    append(out, "{\"stage\":%d,\"initialized\":%s,\"ready\":%s,\"started\":%s,\"waiting\":",
+           stage, presentation.prepared[stage - 1] ? "true" : "false", waiting ? "false" : "true",
+           presentation.started ? "true" : "false");
     if (waiting) json_string(out, waiting);
     else append(out, "null");
     append(out, ",\"result\":{\"patient_id\":%d,\"task_id\":%d,\"patient_stage\":",
@@ -3927,7 +4027,10 @@ static void presentation_json(struct output *out)
     append(out, ",\"nurse\":%d,\"trolley\":%d,\"preempted_task\":%d,\"reassignments\":%d,\"response_ms\":%" PRId64,
            task ? task->nurse : 0, task ? task->trolley : 0, task ? task->preempted_task : 0,
            task ? task->reassignments : 0, task && task->arrived >= 0 ? task->arrived - task->created : -1);
-    if (target && target->waits[GENERAL_WAIT].active)
+    if (stage == 2 && presentation.focus_patient)
+        append(out, ",\"effective_priority\":%d,\"wait_ms\":%" PRId64,
+               presentation.called_priority, presentation.called_wait_ms);
+    else if (target && target->waits[GENERAL_WAIT].active)
         append(out, ",\"effective_priority\":%d,\"wait_ms\":%" PRId64,
                effective_priority(target->level, queue_elapsed(&target->waits[GENERAL_WAIT])),
                queue_elapsed(&target->waits[GENERAL_WAIT]));
@@ -4545,7 +4648,8 @@ static const char *simulation_command(char **args, int count)
         }
     } else if (!strcmp(action, "configure") && count == 4) {
         int interval = positive(args[2]), speed = positive(args[3]);
-        if (interval < 2 || interval > 30 || speed < 1 || speed > 4) return "invalid";
+        if (interval < 2 || interval > 30 || speed < 1 || speed > 4 || (presentation.formal && speed == 3))
+            return "invalid";
         simulation_tick();
         if (interval != sim.interval) sim.next_arrival = sim.clock + interval * INT64_C(1000);
         sim.interval = interval;
@@ -4606,7 +4710,6 @@ static struct patient *presentation_arrival(int slot, int level, bool bed, bool 
 
 static void presentation_leave_stage(void)
 {
-    if (presentation.stage == 3) aging_interval = presentation.previous_aging;
     if (presentation.stage == 9 && reaper.visible) hide_reaper();
 }
 
@@ -4615,10 +4718,6 @@ static void select_presentation_stage(int stage)
     if (stage == presentation.stage) return;
     presentation_leave_stage();
     presentation.stage = stage;
-    if (stage == 3) {
-        presentation.previous_aging = aging_interval;
-        aging_interval = 5;
-    }
     record_event("presentation", "已選擇展示情境 %d｜沿用目前系統狀態", stage);
 }
 
@@ -4707,8 +4806,129 @@ static const char *initialize_scenario(int stage, int seed, bool reset)
     return NULL;
 }
 
+// Prepare advances simulated time through the production scheduler with random arrivals paused.
+static void warm_step(void)
+{
+    sim.clock += 250;
+    queue_clock += 250;
+    advance_triage();
+    scheduler_tick();
+}
+
+static bool demo_ready(void)
+{
+    return !demo_waiting();
+}
+
+static bool demo_observation_ready(void)
+{
+    return demo_observation_patient() != NULL;
+}
+
+static bool demo_background_consultation(void)
+{
+    const struct patient *p = patient_by_id(presentation.cases[presentation.stage - 1][1]);
+    return p && p->status == CONSULTING;
+}
+
+static bool demo_triage_started(void)
+{
+    const struct patient *p = patient_by_id(presentation.cases[presentation.stage - 1][0]);
+    return p && p->status == TRIAGING;
+}
+
+static void demo_warm_until(bool (*ready)(void))
+{
+    int64_t deadline = sim.clock + 60000 + 12 * walk_ms;
+    while (!ready() && sim.clock < deadline) warm_step();
+}
+
+static void prepare_final_demo(int stage, int seed)
+{
+    int speed = sim.configured && sim.speed != 3 ? sim.speed : 1;
+    int interval = sim.configured ? sim.interval : 10;
+    bool drain = sim.drain;
+    system_reset(false);
+    presentation.stage = stage;
+    presentation.formal = true;
+    start_live_simulation(seed);
+    sim.running = sim.drain = true;
+    int slot = 0;
+    if (stage == 1 || stage == 7) {
+        presentation_arrival(slot++, 3, true, false, 0);
+        demo_warm_until(demo_observation_ready);
+    }
+    if (stage <= 3) {
+        for (int i = 0; i < enabled_rooms; ++i) {
+            struct patient *p = presentation_arrival(slot++, 3, false, false, 0);
+            p->treatment_ms = 60000 + 8 * walk_ms;
+        }
+        demo_warm_until(demo_clinics_busy);
+        presentation_arrival(slot++, stage == 3 ? 2 : 5, false, false, 0);
+        presentation_arrival(slot++, stage == 3 ? 5 : 2, false, false, 1000);
+        if (stage == 3) presentation_arrival(slot++, 3, false, false, 2000);
+        demo_warm_until(demo_ready);
+        if (stage == 1) {
+            presentation_arrival(slot++, 4, false, false, 0);
+            presentation_arrival(slot++, 3, false, false, 0);
+        }
+    } else if (stage == 4) {
+        for (int i = 0; i < enabled_nurses; ++i) {
+            struct patient *p = presentation_arrival(i, 3, false, false, 0);
+            struct task *t = new_task(ESCORT, p->location, p->id, SIMULATOR);
+            t->service_ms = 35000;
+        }
+        settle();
+        demo_warm_until(demo_ready);
+    } else if (stage == 6) {
+        for (int i = 0; i <= enabled_er; ++i) {
+            struct patient *p = presentation_arrival(slot++, 1, true, false, 0);
+            p->treatment_ms = 18000 + 4 * walk_ms;
+            p->demo_surgery = i == 0;
+        }
+        presentation_arrival(slot, 3, false, false, 0);
+        demo_warm_until(demo_ready);
+        const struct waiting_queue queue = collect_waiting(ER_WAIT);
+        if (queue.count) presentation.focus_patient = queue.entries[0].patient->id;
+    } else {
+        for (int i = 0; i < 3; ++i) presentation_arrival(slot++, 3 + i % 3, false, false, 0);
+        if (stage == 7) {
+            demo_warm_until(demo_background_consultation);
+            struct patient *p = demo_observation_patient();
+            if (p && !active_patient_task(p->id, ROUND)) care_demo("round", p->id);
+        } else demo_warm_until(demo_triage_started);
+    }
+    sim.initial = sim.spawned;
+    sim.running = false;
+    sim.drain = drain;
+    sim.speed = speed;
+    sim.interval = interval;
+    sim.next_arrival = sim.clock + interval * INT64_C(1000);
+    presentation.prepared[stage - 1] = true;
+    settle();
+    update_congestion();
+    record_event("presentation", "情境 %d 準備完成｜Seed %d", stage, seed);
+}
+
+static const char *run_presentation(char *seed)
+{
+    if (presentation.formal && !presentation.started) {
+        if (demo_waiting()) return "demo_not_ready";
+        presentation.started = true;
+    }
+    start_live_simulation(positive(seed));
+    char *start[] = {"SIM", "start", seed, "5", "10", "1"};
+    return simulation_command(start, 6);
+}
+
 static const char *presentation_incident(const char *event, int value)
 {
+    if (presentation.formal && !sim.running) return "transition";
+    if (presentation.stage == 4 && !strcmp(event, "bell")) {
+        if (!bell(DEMO_BUTTON)) return "capacity";
+        settle();
+        return NULL;
+    }
     if (presentation.stage == 4 && !strcmp(event, "timeout")) {
         for (int i = 0; i < TASKS; ++i)
             if (tasks[i].id && tasks[i].delay_ack && tasks[i].progress < DONE) return "transition";
@@ -4782,6 +5002,18 @@ static const char *presentation_command(char **args, int count)
     int value = positive(args[4]);
     int seed = positive(args[5]);
     if (!seed) return "invalid";
+    if (!strcmp(action, "system_reset")) {
+        if (strcmp(args[6], "confirm")) return "demo_confirm";
+        system_reset(true);
+        return NULL;
+    }
+    if (!strcmp(action, "prepare") || !strcmp(action, "replay")) {
+        if (!strcmp(action, "replay")) value = presentation.stage;
+        if (value < 1 || value > 9) return "invalid";
+        if ((sim.running || phone_registrations) && strcmp(args[6], "confirm")) return "demo_confirm";
+        prepare_final_demo(value, seed);
+        return NULL;
+    }
     if (!strcmp(action, "select")) {
         if (value < 1 || value > 9) return "invalid";
         select_presentation_stage(value);
@@ -4801,6 +5033,8 @@ static const char *presentation_command(char **args, int count)
         return initialize_scenario(presentation.stage, seed, !strcmp(action, "reset_scenario"));
     if (!strcmp(action, "exit")) {
         select_presentation_stage(0);
+        presentation.formal = presentation.started = false;
+        presentation.focus_patient = 0;
         return NULL;
     }
     if (!strcmp(action, "incident")) {
@@ -4808,9 +5042,7 @@ static const char *presentation_command(char **args, int count)
         return presentation_incident(args[6], value);
     }
     if (!strcmp(action, "continue") || !strcmp(action, "run")) {
-        start_live_simulation(seed);
-        char *start[] = {"SIM", "start", args[5], "5", "10", "1"};
-        return simulation_command(start, 6);
+        return run_presentation(args[5]);
     }
     if (!strcmp(action, "speed") || !strcmp(action, "interval")) {
         if (!sim.configured) return "transition";
@@ -5457,6 +5689,7 @@ static void reset_controller(void)
     memset(&reaper, 0, sizeof(reaper));
     reaper.to = reaper.from = (struct point){48,49};
     reaper.result = reaper.attack_result = "ready";
+    memset(reaper_log, 0, sizeof(reaper_log));
     reaper_log_count = 0;
     last_key = (struct key_event){0};
 }
@@ -5699,7 +5932,7 @@ static const char *handle_key(struct key_event event, const char *owner)
             char *args[] = {"SIM", "pause"};
             return simulation_command(args, 2);
         }
-        if (presentation.stage) start_live_simulation(42);
+        if (presentation.stage) return run_presentation("42");
         char *args[] = {"SIM", "start", "42", "15", "8", "1"};
         const char *error = simulation_command(args, 6);
         if (!error) last_key = event; /* Initial creation resets transient controller state. */
@@ -5709,6 +5942,7 @@ static const char *handle_key(struct key_event event, const char *owner)
             controller_result("start_required", "請先建立模擬場景");
         } else {
             int speed = sim.speed + (event.key == '#' ? 1 : -1);
+            if (presentation.formal && speed == 3) speed = event.key == '#' ? 4 : 2;
             if (speed >= 1 && speed <= 4) {
                 sim.speed = speed;
                 record_event("simulation", "控制器設定模擬速度｜%d 倍", speed);
@@ -5814,6 +6048,13 @@ static const char *experiment_command(char **args, int count, struct output *out
 
 static const char *command(char *line, struct output *out)
 {
+    if (!strncmp(line, "EPOCH\t", 6)) {
+        char *end = strchr(line + 6, '\t');
+        if (!end) return "invalid";
+        *end = '\0';
+        if (strcmp(line + 6, instance)) return "assignment";
+        line = end + 1;
+    }
     char *args[12] = {0};
     int count = 0;
     for (char *part = line; part;) {
@@ -5859,6 +6100,8 @@ static const char *command(char *line, struct output *out)
             if (sim.configured) enroll_phone_patient(p);
             move_patient(p, ENTRY, false, WAIT_A, false);
             record("P%02d 掛號｜%s", p->number, location_names[location]);
+            if (presentation.stage == 1 && presentation.formal && presentation.started)
+                presentation.focus_patient = p->id;
         }
         patient_json(out, p);
     } else if (!strcmp(op, "HELP") && (count == 3 || (count == 4 && !strcmp(args[3], "nursing")))) {
@@ -5876,6 +6119,11 @@ static const char *command(char *line, struct output *out)
                 record_event("rescue", "%c%02d 轉送中保留 SOS #%d｜等待安全交接",
                              case_prefix(p), p->number, task->id);
         }
+        settle();
+        task_json(out, task);
+    } else if (!strcmp(op, "BELL") && count == 1) {
+        const struct task *task = bell(DEMO_BUTTON);
+        if (!task) return "capacity";
         settle();
         task_json(out, task);
     } else if (!strcmp(op, "EMERGENCY") && count == 2) {
@@ -5996,6 +6244,7 @@ static const char *command(char *line, struct output *out)
 
 struct event {
     enum event_type type;
+    unsigned generation;
     char *line, *reply;
     struct key_event key;
     enum keypad_status keypad;
@@ -6013,6 +6262,7 @@ static pthread_t scheduler;
 
 static void enqueue(struct event *event)
 {
+    event->generation = atomic_load(&generation);
     pthread_cond_init(&event->finished, NULL);
     pthread_mutex_lock(&mutex);
     while (count == QUEUE_SIZE) pthread_cond_wait(&space, &mutex);
@@ -6060,7 +6310,10 @@ static void *schedule(void *unused)
             advance_triage();
             controller_tick();
         }
-        if (event->type == NETWORK) {
+        bool state_request = event->type == NETWORK && !strcmp(event->line, "STATE");
+        if (event->generation != atomic_load(&generation) && event->type != KEYPAD_STATUS && !state_request) {
+            if (event->reply) snprintf(event->reply, REPLY_SIZE, "{\"error\":\"assignment\"}");
+        } else if (event->type == NETWORK) {
             struct output out = { event->reply, REPLY_SIZE };
             const char *error = command(event->line, &out);
             if (error || !out.remaining)
@@ -6140,7 +6393,8 @@ void core_start(int timeout_seconds, int walk_seconds, bool demo, int cooldown, 
     walk_ms = walk_seconds * 1000;
     struct timespec wall;
     clock_gettime(CLOCK_REALTIME, &wall);
-    snprintf(instance, sizeof(instance), "%jd-%ld", (intmax_t)wall.tv_sec, wall.tv_nsec);
+    instance_start = (uint64_t)wall.tv_sec * UINT64_C(1000000000) + (uint64_t)wall.tv_nsec;
+    snprintf(instance, sizeof(instance), "%" PRIu64 "-0", instance_start);
     if (pthread_create(&scheduler, NULL, schedule, NULL)) {
         fputs("Unable to start scheduler\n", stderr);
         exit(EXIT_FAILURE);

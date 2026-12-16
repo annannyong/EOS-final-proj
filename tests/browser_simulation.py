@@ -189,7 +189,7 @@ def main():
             }""")
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(BASE + "/dashboard")
+            page.goto(BASE + "/dashboard?developer=1")
             nurse = staff_page(browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True))
             check_manual_routes(browser, page, nurse)
             check_simulation(browser, page, nurse)

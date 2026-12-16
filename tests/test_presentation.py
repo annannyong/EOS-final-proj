@@ -117,6 +117,7 @@ class PresentationTest(unittest.TestCase):
 
     def test_actual_clinic_occupancy_produces_aging_without_holds(self):
         with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            client.http("/api/demo/simulation", {"action": "aging", "aging_interval": 5})
             control(client, "select", 3)
             control(client, "initialize")
             self.assertFalse(dashboard(client)["presentation"]["ready"])
@@ -138,7 +139,7 @@ class PresentationTest(unittest.TestCase):
             called = advance(client, 25, lambda s: s["performance"]["visits_done"] >= 4)
             self.assertGreaterEqual(called["performance"]["visits_done"], 4)
             control(client, "select", 2)
-            self.assertEqual(dashboard(client)["simulation"]["aging_interval"], 60)
+            self.assertEqual(dashboard(client)["simulation"]["aging_interval"], 5)
             self.assertTrue(dashboard(client)["simulation"]["running"])
 
     def test_hardware_resume_keeps_reveal_before_initialization(self):

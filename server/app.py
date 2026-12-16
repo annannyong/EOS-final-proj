@@ -1,8 +1,10 @@
 import asyncio
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -10,7 +12,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import qrcode
@@ -30,6 +32,7 @@ DOCTORS = {f"D{i:02}" for i in range(1, 4)}
 SPECIALISTS = {f"D{i:02}" for i in range(4, 7)}
 VISIT_ROLES = DOCTORS | SPECIALISTS
 ROLES = NURSES | DOCTORS | SPECIALISTS
+request_instance: ContextVar[str | None] = ContextVar("request_instance", default=None)
 ERRORS = {
     "invalid": "資料格式不正確。",
     "resource_busy": "無法停用正在使用或已預留的資源。",
@@ -37,7 +40,9 @@ ERRORS = {
     "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
     "unsafe_reset": "有病患正在轉送或接受無法安全中斷的照護。請繼續運行至交接完成再重設。",
     "capacity": "目前已達展示容量上限。",
-    "presentation_active": "請先退出展示模式，或使用情境面板的「重設全部模擬」。",
+    "presentation_active": "請使用情境面板重新展示，或在進階設定結束展示。",
+    "demo_confirm": "目前仍在展示或已有手機病例，請先確認要清除這場展示資料。",
+    "demo_not_ready": "展示條件尚未成立，請查看待準備事項。",
     "presentation_cases": "目前沒有適合此事件的模擬病患。請等待現有照護結束或手動掛號。",
     "not_found": "找不到這筆案件或任務。",
     "controller_disabled": "C Core 未開啟展示控制。請以 ER_DEMO=1 啟動核心。",
@@ -61,6 +66,9 @@ async def exchange(*parts):
 
 
 async def core(*parts):
+    instance = request_instance.get()
+    if instance and parts[0] != "STATE":
+        parts = ("EPOCH", instance, *parts)
     try:
         result = await asyncio.wait_for(exchange(*parts), timeout=2)
     except (OSError, TimeoutError, ValueError) as error:
@@ -113,6 +121,18 @@ app.add_middleware(
     max_age=60 * 60 * 24 * 7,
 )
 app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+
+
+@app.middleware("http")
+async def fence_demo_requests(request: Request, call_next):
+    instance = request.headers.get("X-ER-Instance") if request.method == "POST" else None
+    if instance and not re.fullmatch(r"\d{1,22}-\d{1,20}", instance):
+        return JSONResponse({"detail": ERRORS["invalid"]}, status_code=422)
+    token = request_instance.set(instance)
+    try:
+        return await call_next(request)
+    finally:
+        request_instance.reset(token)
 
 
 class Login(BaseModel):
@@ -190,20 +210,21 @@ class Simulation(BaseModel):
     low_seconds: int = Field(default=40, ge=1, le=300)
     burst_seconds: int = Field(default=12, ge=1, le=120)
     burst_count: int = Field(default=28, ge=1, le=30)
-    aging_interval: int = Field(default=60, ge=1, le=3600)
+    aging_interval: int = Field(default=15, ge=1, le=3600)
     event: Literal["ambulance", "surge", "timeout", "beds", "routine", "critical",
                    "rescue_preempt", "mass", "operation", "scarce", "protected"] | None = None
 
 
 class Presentation(BaseModel):
-    action: Literal["select", "initialize", "continue", "reset_scenario", "reset_all",
+    action: Literal["prepare", "replay", "system_reset", "select", "initialize", "continue", "reset_scenario", "reset_all",
                     "run", "pause", "exit", "speed", "interval", "arrivals", "incident"]
     stage: int = Field(ge=0, le=9)
     scene: int = Field(ge=0, le=2147483647)
     instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
     value: int = Field(default=0, ge=0, le=2147483647)
     seed: int = Field(default=42, ge=1, le=2147483647)
-    event: Literal["none", "timeout", "ambulance", "round", "review", "busy_consultation", "crisis", "batch", "burst"] = "none"
+    confirm: bool = False
+    event: Literal["none", "bell", "timeout", "ambulance", "round", "review", "busy_consultation", "crisis", "batch", "burst"] = "none"
 
 
 class ControllerKey(BaseModel):
@@ -559,7 +580,8 @@ async def control_simulation(body: Simulation, request: Request):
 async def control_presentation(body: Presentation, request: Request):
     require_demo()
     require_staff(request.session)
-    return await core("PRESENTATION", body.action, body.stage, body.scene, body.value, body.seed, body.event, body.instance)
+    event = "confirm" if body.confirm and body.action in {"prepare", "replay", "system_reset"} else body.event
+    return await core("PRESENTATION", body.action, body.stage, body.scene, body.value, body.seed, event, body.instance)
 
 
 @app.post("/api/demo/controller")

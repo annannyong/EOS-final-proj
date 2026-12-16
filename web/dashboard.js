@@ -13,7 +13,7 @@ const floor = createFloor();
 const caseView = createCaseView(floor);
 const devMode = new URLSearchParams(location.search).get("developer") === "1";
 const controller = createController(devMode);
-const presentation = createPresentation(() => feed.refresh());
+const presentation = createPresentation(() => feed.refresh(), caseView.focus);
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
 const resourcesForm = $("#resource-controls");
@@ -419,12 +419,21 @@ function renderTimeline(state) {
   $("#timeline").innerHTML = `<div class="timeline-axis"><span>${Math.ceil((end - start) / 1000)} 秒前</span><span>現在</span></div>${rows}`;
 }
 
+if (devMode) {
+  $("#simulation").open = true;
+  for (const element of $$("[data-legacy]")) element.hidden = false;
+} else {
+  controls.elements.initial.disabled = true;
+  controls.elements.speed.disabled = true;
+}
+
 function updateSimulation(state) {
   $("#simulation").hidden = !state.demo;
   $("#simulation-link").hidden = !state.demo;
   login.hidden = state.authenticated;
   controls.hidden = !state.authenticated;
-  resourcesForm.hidden = emergencyForm.hidden = !state.authenticated;
+  resourcesForm.hidden = !state.authenticated;
+  emergencyForm.hidden = !state.authenticated || !devMode;
   $("#care-tools").hidden = !state.authenticated;
   if (state.care_settings) {
     const key = JSON.stringify(state.care_settings);
@@ -471,8 +480,9 @@ function updateSimulation(state) {
     const key = `${sim.seed}:${sim.initial}:${sim.interval}:${sim.speed}`;
     if (key !== configKey) {
       configKey = key;
-      for (const name of ["seed", "initial", "interval", "speed"])
+      for (const name of ["seed", "interval", "speed"])
         controls.elements[name].value = sim[name];
+      controls.elements.initial.value = Math.max(5, sim.initial);
     }
     if (agingInterval !== sim.aging_interval) {
       agingInterval = sim.aging_interval;
@@ -489,6 +499,13 @@ function updateSimulation(state) {
 }
 
 function render(state) {
+  if (state.online && !devMode && state.presentation?.stage === 0 && state.controller?.visible !== undefined) {
+    const { enabled, gpio, last_key } = state.controller;
+    state = { ...state, controller: { enabled, gpio, last_key },
+      events: state.events.filter(event => event.kind !== "reaper") };
+    for (const key of ["tasks", "history", "emergencies"])
+      state[key] = state[key].map(item => item.source === "reaper" ? { ...item, source: "controller" } : item);
+  }
   lastState = state;
   const led = $("#congestion-led");
   const congestion = state.congestion;
@@ -549,6 +566,7 @@ controls.addEventListener("submit", async event => {
   if (pending || !event.submitter) return;
   const data = Object.fromEntries(new FormData(controls, event.submitter));
   const action = data.event ? "event" : data.action;
+  if (action === "configure" && !devMode) data.speed = lastState.simulation.speed;
   if (action === "congestion") {
     data.initial = data.h_initial;
     data.interval = data.h_interval;

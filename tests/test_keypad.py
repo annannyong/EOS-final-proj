@@ -32,6 +32,13 @@ class KeypadTest(unittest.TestCase):
             self.assertEqual(presentation["controller"]["last_key"]["source"], "gpio")
             self.assertEqual(presentation["reaper_monitor"]["events"][0]["kind"], "summoned")
             self.assertTrue(any(t["source"] == "gpio" and t["kind"] == "site" for t in presentation["tasks"]))
+            reset = json.loads(subprocess.check_output([binary, "reset"], timeout=5))
+            self.assertEqual(reset["controller"]["gpio"], "polling")
+            self.assertEqual(reset["controller"]["last_key"]["key"], "B")
+            self.assertTrue(reset["simulation"]["running"])
+            self.assertTrue(reset["ambulance_arrivals"])
+            self.assertFalse(reset["reaper_revealed"])
+            self.assertTrue(any(t["source"] == "gpio" and t["kind"] == "site" for t in reset["tasks"]))
             hardware = subprocess.run([binary, "bell"], timeout=5, capture_output=True, check=True,
                                       env={**os.environ, "ER_BUZZER_MODE": "mock"})
             self.assertIn(b"Buzzer mock: ON kind=gpio", hardware.stderr)

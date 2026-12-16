@@ -26,7 +26,7 @@ def main():
             dashboard = context.new_page()
             errors = []
             dashboard.on("pageerror", lambda error: errors.append(str(error)))
-            dashboard.goto(BASE + "/dashboard")
+            dashboard.goto(BASE + "/dashboard?developer=1")
             expect(dashboard.locator("#transport")).to_have_text("WebSocket 已連線")
             dashboard.get_by_role("link", name="診間排程").click()
             section = dashboard.get_by_role("region", name="即時診間排程")

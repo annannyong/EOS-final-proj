@@ -255,5 +255,5 @@ export function createCaseView(floor) {
     draw();
   }
 
-  return { update };
+  return { update, focus: id => select(id) };
 }

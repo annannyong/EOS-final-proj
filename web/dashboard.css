@@ -479,6 +479,8 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .simulation-settings { flex-basis: 100%; }
 
 .presentation { padding: 14px 16px; margin: 16px 0; }
+.presentation #presentation-controls { padding: 0 0 10px; }
+.presentation #presentation-controls label:first-child { width: min(100%, 17rem); }
 .presentation #presentation-details p { margin: 7px 0; }
 .presentation #presentation-incidents { align-items: end; margin-top: 8px; }
 .presentation-registration { display: flex; gap: 16px; align-items: center; margin-top: 12px; overflow-wrap: anywhere; }
@@ -492,10 +494,6 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 #reaper-monitor { margin: 0; }
 #reaper-monitor .load-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: .8rem; }
 
-.presentation summary { cursor: pointer; padding: 4px 0; }
-.scenario-guidance { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
-.scenario-guidance dt { color: var(--muted); }
-.scenario-guidance dd { margin: 4px 0 0; }
+.presentation summary, .simulation > summary { cursor: pointer; padding: 4px 0; }
 .scenario-highlight { outline: 2px solid #ffd266; outline-offset: 2px; }
-.presentation-form input[type="checkbox"] { min-height: auto; width: auto; }
 #presentation-registration { margin-top: 10px; }
