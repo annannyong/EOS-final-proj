@@ -93,10 +93,10 @@ function render(state) {
       ${patient.status === "bed_reserved" ? `<p class="call">床位已預留${transport?.waiting_for_trolley
         ? "，等待推床。" : transport?.nurse ? `，由 ${transport.nurse} 接送。` : "，等待護理師派工。"}</p>` : ""}
       ${patient.status === "moving_bed" ? '<p class="call">移動中，入住由護理師確認。</p>' : ""}
-      ${patient.status === "discharged" ? '<button data-action="new" class="secondary">開始新掛號</button>' :
+      ${patient.status === "discharged" ? state.public ? "" : '<button data-action="new" class="secondary">開始新掛號</button>' :
         liveTask ? '<button data-action="progress" class="secondary">查看求助進度</button>' :
           '<button data-action="help" class="danger">緊急求助 SOS</button>'}
-      ${patient.status !== "discharged" ? nursing ? `<p>一般護理求助・${taskStatus[nursing.status]}</p>` :
+      ${!state.public && patient.status !== "discharged" ? nursing ? `<p>一般護理求助・${taskStatus[nursing.status]}</p>` :
         '<button data-action="nursing" class="secondary">一般護理求助</button>' : ""}
     </section>${rescueMarkup(task)}${patient.care_history.length ? `<details id="patient-care" class="panel">
       <summary>照護與交接紀錄</summary><ol>${patient.care_history.map(entry =>
@@ -105,7 +105,7 @@ function render(state) {
       <form id="registration" class="stack">
         <small>僅限虛構資料，請勿填寫真實姓名或病歷。</small>
         <label>角色暱稱（選填）<input name="display_id" maxlength="16" placeholder="留空使用系統編號"></label>
-        <label>症狀描述<textarea name="symptoms" maxlength="120" required placeholder="例如：頭暈、胸悶"></textarea></label>
+        ${state.public ? '<input type="hidden" name="symptoms" value="模擬主訴"><p>系統會配發虛構主訴。</p>' : '<label>症狀描述<textarea name="symptoms" maxlength="120" required placeholder="例如：頭暈、胸悶"></textarea></label>'}
         <label>候診位置<select name="location" required><option value="">請選擇位置</option><option value="A">候診區 A</option></select></label>
         <button>確認掛號</button>
       </form></section>

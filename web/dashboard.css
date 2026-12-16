@@ -555,3 +555,11 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
   .presenting #presentation-controls { max-width: 100%; }
   .presenting #presentation select { min-width: 0; }
 }
+.presenting:has([data-view-id="8"][aria-pressed=true]):not(.hide-views) .dashboard-grid { grid-template-columns: minmax(0,1fr) 340px; }
+#views:has([data-view-id="8"][aria-pressed=true]) #view-list { grid-template-columns: 1fr 1fr; }
+.codes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; align-items: center; }
+.codes a { display: block; }
+.codes img { max-width: 100%; }
+@media (max-width: 1000px) {
+  .presenting:has([data-view-id="8"][aria-pressed=true]):not(.hide-views) .dashboard-grid { grid-template-columns: minmax(0,1fr); }
+}

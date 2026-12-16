@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+import time
 import unicodedata
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
@@ -24,6 +25,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 HOST = os.getenv("ER_CORE_HOST", "127.0.0.1")
 PORT = int(os.getenv("ER_CORE_PORT", "7100"))
 CORE_KEY = os.getenv("ER_CORE_KEY", "")
+TUNNEL_FILE = Path(os.getenv("XDG_RUNTIME_DIR") or Path.home() / ".cache") / "er-command" / "public-url"
 PATIENT_URL = os.getenv("ER_PATIENT_URL", "")
 DEMO = os.getenv("ER_DEMO") == "1"
 STAFF_USER = os.getenv("ER_STAFF_USER", "er")
@@ -304,7 +306,8 @@ def personal_map(state, patients, tasks, role=None):
 
 
 def project(state, view, session, role=None, developer=False):
-    meta = {"online": state is not None, "demo": DEMO}
+    meta = {"online": state is not None, "demo": DEMO and not session.get("public"),
+            "public": bool(session.get("public"))}
     if view in {"staff", "dashboard"}:
         meta["authenticated"] = bool(session.get("staff"))
     if view == "staff":
@@ -435,6 +438,30 @@ def patient_qr(url):
     output = BytesIO()
     image.save(output)
     return output.getvalue()
+
+
+def public_url():
+    try:
+        url = TUNNEL_FILE.read_text(encoding="ascii")
+        age = time.time() - TUNNEL_FILE.stat().st_mtime
+    except (OSError, UnicodeError):
+        return None
+    if 0 <= age < 18 and re.fullmatch(r"https://[a-z0-9-]{1,63}\.trycloudflare\.com/patient", url):
+        return url
+
+
+@app.get("/api/demo/public-url")
+async def public_status():
+    require_demo()
+    return JSONResponse({"url": public_url()}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/demo/public-qr.svg")
+async def public_code(url: str):
+    require_demo()
+    if not url or url != public_url():
+        raise HTTPException(404, "公開入口未連線。")
+    return Response(patient_qr(url), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/demo/patient-url")

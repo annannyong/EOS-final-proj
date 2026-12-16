@@ -1,4 +1,4 @@
-import { $, $$, escapeHtml as esc, kindName, patientStatus, taskStatus } from "./shared.js";
+import { $, $$, request, escapeHtml as esc, kindName, patientStatus, taskStatus } from "./shared.js";
 
 const views = [
   ["系統總覽", "System Overview", "選情境 1，觀察自主分工與背景到院。"],
@@ -30,6 +30,12 @@ export function createViews(cases, performanceRows) {
     const button = event.target.closest("button");
     if (!button) return;
     view = Number(button.dataset.viewId);
+    if (view === 8 && state?.demo) {
+      $("#lan-link img").src = "/api/demo/patient-qr.svg";
+      request("/api/demo/patient-url").then(({url}) => { $("#lan-link").href = url; })
+        .catch(() => { $("#lan-link").title = "請確認 LAN 網址"; });
+      refreshCodes();
+    }
     followed = resource = null;
     cases.clear();
     update(state);
@@ -142,7 +148,31 @@ export function createViews(cases, performanceRows) {
     $("#signals").innerHTML = (rows.length ? rows : ["等待符合條件的任務"]).map(row => `<p>${esc(row)}</p>`).join("");
     $("#live-events").innerHTML = state.events.map(e => `<p data-kind="${e.kind}">${esc(e.message)}</p>`).join("");
   }
-  $("#join").innerHTML = '<div id="players"></div><img src="/api/demo/patient-qr.svg" width="154" alt="LAN 掛號"><p>LAN 掛號</p>';
+  $("#join").innerHTML = `<div class="codes">
+    <div><strong>Public</strong><a id="public-link" hidden><img width="148" alt="Public 掛號"></a>
+      <p id="public-status">公開入口不可用</p></div>
+    <div><strong>LAN 備案</strong><a id="lan-link"><img width="148" alt="LAN 掛號" loading="lazy"></a></div>
+    </div><div id="players"></div>`;
+  async function refreshCodes() {
+    if (view !== 8 || !root.classList.contains("presenting") || !state?.demo) return;
+    const link = $("#public-link");
+    try {
+      const { url } = await request("/api/demo/public-url");
+      if (!url) throw new Error();
+      if (link.hidden || link.href !== url) {
+        link.href = url;
+        const img = $("img", link);
+        img.src = "/api/demo/public-qr.svg?url=" + encodeURIComponent(url);
+        await img.decode();
+      }
+      link.hidden = false;
+      $("#public-status").hidden = true;
+    } catch {
+      link.hidden = true;
+      $("#public-status").hidden = false;
+    }
+  }
+  setInterval(refreshCodes, 4000);
   show(new URLSearchParams(location.search).has("presentation"));
   return update;
 }
