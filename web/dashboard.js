@@ -11,7 +11,8 @@ import { createCaseView } from "./case-view.js";
 
 const floor = createFloor();
 const caseView = createCaseView(floor);
-const controller = createController();
+const devMode = new URLSearchParams(location.search).get("developer") === "1";
+const controller = createController(devMode);
 const presentation = createPresentation(() => feed.refresh());
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
@@ -270,13 +271,23 @@ function renderOperations(state) {
         `<li>${rescueTimeline[step]} <time>+${(time / 1000).toFixed(1)} 秒</time></li>`).join("")}</ol>
     </article>`;
   }).join("") || '<p class="muted">目前沒有緊急事件。</p>';
+  const bay = state.patients.filter(p => p.ambulance && p.location === "AMB");
+  const reception = bay.map(p => {
+    const task = state.tasks.find(t => t.patient_id === p.id && t.kind === "transport");
+    const status = p.status === "triaging" ? "入口檢傷" :
+      task?.wait_reason ? taskWait[task.wait_reason] :
+      p.waiting_for_stretcher ? stretcherWait[p.waiting_for_stretcher] : patientStatus[p.status];
+    return `${p.code} ${status}${task?.trolley ? `・${task.trolley}` : ""}`;
+  });
   $("#ancillary-schedule").innerHTML = triage.map(station =>
     `<article class="operation-card"><h3>${station.location}・${station.status === "disabled" ? "停用" :
       station.patient ? taskStatus[station.status] : "可用"}</h3><p>${personNo("N", station.nurse)}・${station.patient || "—"}
       ・已執行 ${station.elapsed_seconds} 秒・使用率 ${(station.utilization * 100).toFixed(1)}%
       ・共用候診 ${station.waiting_count} 人・下一位 ${station.next_patient || "—"}</p></article>`).join("") +
     `<article class="operation-card"><h3>留觀候床 ${observation.length} 人</h3>
-      <p>${observation.map((entry, i) => `${i + 1}. ${entry.patient} ${patientStatus[entry.status]}`).join("・") || "目前沒有候床病患"}</p></article>`;
+      <p>${observation.map((entry, i) => `${i + 1}. ${entry.patient} ${patientStatus[entry.status]}`).join("・") || "目前沒有候床病患"}</p></article>` +
+    (bay.length ? `<article class="operation-card" id="ambulance-reception"><h3>救護車入口 ${bay.length} 人</h3>
+      <p>${escapeHtml(reception.join("｜"))}</p></article>` : "");
   $("#suspended-tasks").innerHTML = state.tasks.filter(task =>
     ["suspended", "parking_cart", "resuming"].includes(task.status)).map(task =>
     `<article class="operation-card"><h3>#${task.id}・${kindName[task.kind]}・${taskStatus[task.status]}</h3>
@@ -412,7 +423,7 @@ function updateSimulation(state) {
   $("#simulation").hidden = !state.demo;
   $("#simulation-link").hidden = !state.demo;
   login.hidden = state.authenticated;
-  controls.hidden = !state.authenticated || Boolean(state.presentation?.stage);
+  controls.hidden = !state.authenticated;
   resourcesForm.hidden = emergencyForm.hidden = !state.authenticated;
   $("#care-tools").hidden = !state.authenticated;
   if (state.care_settings) {
@@ -472,6 +483,7 @@ function updateSimulation(state) {
   for (const button of $$("button", controls)) {
     const needsScene = button.name === "event" || ["pause", "configure", "arrivals"].includes(button.value);
     button.disabled = pending || !state.online || (needsScene && !sim?.configured) ||
+      (state.presentation?.stage && ["reset", "routine", "congestion"].includes(button.value)) ||
       (button.value === "start" && Boolean(sim?.running)) || (button.value === "pause" && !sim?.running);
   }
 }
@@ -486,7 +498,6 @@ function render(state) {
     congestion.critical_waiting ? ` · ${congestion.critical_waiting} 人等待急救床` : ""}` : "擁塞狀態離線";
   if (led.textContent !== ledText) led.textContent = ledText;
   controller.update(state);
-  presentation.update(state);
   renderResourceLoad(state);
   updateSimulation(state);
   if (!state.online) {
@@ -496,6 +507,7 @@ function render(state) {
     clinic.classList.add("warn");
     floor.update(state);
     caseView.update(state);
+    presentation.update(state);
     return;
   }
   $("#metrics").setAttribute("aria-label", "急診概況");
@@ -510,6 +522,7 @@ function render(state) {
   scheduleMarkup(state);
   renderTimeline(state);
   caseView.update(state);
+  presentation.update(state);
 }
 
 const feed = stream("dashboard", render, undefined, transport => {
@@ -517,7 +530,7 @@ const feed = stream("dashboard", render, undefined, transport => {
   const labels = { connecting: "WebSocket 連線中", online: "WebSocket 已連線", offline: "WebSocket 重連中" };
   $("#transport").textContent = labels[transport];
   $("#transport").classList.toggle("warn", transport !== "online");
-});
+}, devMode);
 
 login.addEventListener("submit", async event => {
   event.preventDefault();

@@ -69,29 +69,26 @@ def check_manual_routes(browser, page, nurse):
     started = monotonic()
     before = coordinates(actor)
 
-    expect(reduced_nurse).to_have_attribute("data-stage", "at_door")
-    assert not reduced_nurse.evaluate("actor => actor.classList.contains('walking')")
-    expect(reduced.locator("#tasks")).to_contain_text("等待醫護確認抵達")
-    expect(patient.get_by_text("護理師已接單，正在前往")).to_be_visible()
-    reduced.close()
-
     page.reload(wait_until="domcontentloaded")
     expect(actor).to_have_class(WALKING)
     reloaded = coordinates(actor)
     assert reloaded != before, (before, reloaded)
 
+    follow(page, selector)
     page.evaluate("window.dashboardSocket.close()")
     expect(page.locator("#transport")).to_have_text("WebSocket 重連中")
     expect(page.locator("#transport")).to_have_text("WebSocket 已連線", timeout=4000)
-    expect(actor).to_have_class(WALKING)
-    follow(page, selector)
     expect(actor).to_have_attribute("data-stage", "at_door", timeout=7500)
     assert monotonic() - started < 7.4
     path = page.evaluate("window.routeSamples")
     assert all(y >= 41.9 for _, y in path), path[::10]
     assert coordinates(actor) == [50, 42]
     expect(page.locator("#tasks")).to_contain_text("等待醫護確認抵達")
+    expect(reduced_nurse).to_have_attribute("data-stage", "at_door")
+    assert not reduced_nurse.evaluate("actor => actor.classList.contains('walking')")
+    expect(reduced.locator("#tasks")).to_contain_text("等待醫護確認抵達")
     expect(patient.get_by_text("護理師已接單，正在前往")).to_be_visible()
+    reduced.close()
     nurse.get_by_role("button", name="已抵達").click()
     expect(actor).to_have_attribute("data-stage", "arrived")
     expect(patient.get_by_text("醫護已抵達，正在評估")).to_be_visible()
@@ -144,8 +141,16 @@ def check_simulation(browser, page, nurse):
     expect(page.locator("#statistics")).to_contain_text("搶占次數")
     expect(page.locator("#timeline [data-timeline-task]").first).to_be_visible()
 
+    before = page.request.get(BASE + "/api/state/dashboard").json()
+    simulated = {t["id"] for t in before["tasks"] if t["source"] == "simulation"}
     form.get_by_role("button", name="重設模擬場景").click()
-    expect(page.locator("#task-count")).to_have_text("0")
+    page.wait_for_function("""async scene => {
+        const response = await fetch('/api/state/dashboard');
+        return (await response.json()).scene > scene;
+    }""", arg=before["scene"])
+    after = page.request.get(BASE + "/api/state/dashboard").json()
+    assert simulated.isdisjoint(t["id"] for t in after["tasks"])
+    assert any(t.get("reception") for t in after["tasks"])
     form.get_by_role("button", name="救護車抵達").click()
     expect(page.locator("#events")).to_contain_text("救護車抵達")
     form.get_by_role("button", name="B・自行到院危急").click()

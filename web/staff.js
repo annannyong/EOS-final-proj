@@ -41,7 +41,9 @@ function taskCard(task, state) {
       assigned: () => form("accept", "<button>接單並前往</button>"),
       en_route: () => task.return_only ? '<p class="muted">前往回收空推床。</p>' :
         !task.pickup_ready ? '<p class="muted">等候抵達接人點及完成交接。</p>' :
-          form("pickup", "<button>已接到病患</button>"),
+          form("pickup", task.reception ? "<button>確認救護車交接</button>" : "<button>已接到病患</button>"),
+      arrived: () => task.reception ? form("complete", `${levelField(false, patient?.level)}${bedField(patient?.needs_bed)}${rescueField}<button>完成入口檢傷</button>`) :
+        '<p class="muted">等待交接。</p>',
       picked_up: () => !task.delivery_ready ? '<p class="muted">轉送中。</p>' :
         form("deliver", "<button>確認送達</button>"),
       returning: () => '<p class="muted">病患已交接。空床歸還後，您可承接下一項任務。</p>',

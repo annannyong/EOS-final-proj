@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ class KeypadTest(unittest.TestCase):
             binary = Path(directory) / "keypad-test"
             subprocess.run([
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-pthread", "-I", "rpi",
-                "tests/keypad_test.c", "rpi/keypad_filter.c", "rpi/scheduler.c", "-lm", "-o", binary,
+                "tests/keypad_test.c", "rpi/keypad_filter.c", "rpi/scheduler.c", "rpi/buzzer.c", "-lm", "-o", binary,
             ], cwd=ROOT, check=True)
             snapshot = json.loads(subprocess.check_output([binary], timeout=5))
             self.assertTrue(snapshot["simulation"]["running"])
@@ -31,3 +32,7 @@ class KeypadTest(unittest.TestCase):
             self.assertEqual(presentation["controller"]["last_key"]["source"], "gpio")
             self.assertEqual(presentation["reaper_monitor"]["events"][0]["kind"], "summoned")
             self.assertTrue(any(t["source"] == "gpio" and t["kind"] == "site" for t in presentation["tasks"]))
+            hardware = subprocess.run([binary, "bell"], timeout=5, capture_output=True, check=True,
+                                      env={**os.environ, "ER_BUZZER_MODE": "mock"})
+            self.assertIn(b"Buzzer mock: ON kind=gpio", hardware.stderr)
+            self.assertIn(b"Buzzer mock: OFF kind=gpio", hardware.stderr)

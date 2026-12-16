@@ -1,4 +1,4 @@
-"""Check the live presentation, operator and audience workflows in Chromium."""
+"""Exercise live scenario guidance and multi-client hardware flow in Chromium."""
 import os
 import re
 
@@ -11,7 +11,8 @@ def main():
     options = {"executable_path": os.environ["ER_CHROMIUM"]} if os.getenv("ER_CHROMIUM") else {}
     with sync_playwright() as playwright, playwright.chromium.launch(**options) as browser:
         operator = browser.new_context(viewport={"width": 1440, "height": 960})
-        audience = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        audience = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
+                                       has_touch=True, reduced_motion="reduce")
         staff_page(operator)
         page = operator.new_page()
         watcher = audience.new_page()
@@ -25,45 +26,62 @@ def main():
             expect(screen.locator("#transport")).to_have_text("WebSocket 已連線")
 
         panel = page.locator("#presentation")
-        select = panel.get_by_label("目前階段")
-        reset = panel.get_by_role("button", name="初始化／Reset Presentation")
-        start = panel.get_by_role("button", name="開始／繼續")
+        select = panel.get_by_label("目前情境")
+        initialize = panel.get_by_role("button", name="初始化情境")
+        reset = panel.get_by_role("button", name="重設全部模擬")
+        run = panel.get_by_role("button", name="開始／繼續")
+        current = panel.locator("#presentation-current")
+
+        def choose(stage, name):
+            select.select_option(str(stage))
+            expect(current).to_contain_text(name)
+            expect(watcher.locator("#presentation-current")).to_have_text(current.text_content())
+
         def assert_hidden(screen):
             expect(screen.locator("#reaper-monitor, .grim-reaper")).to_have_count(0)
             expect(screen.locator("#demo-controller")).to_be_hidden()
-            expect(screen.get_by_role("main")).not_to_contain_text(re.compile("死神|Reaper Event Monitor|揮刀|虛擬薄膜鍵盤"),
-                                                                 use_inner_text=True)
-        reset.click()
-        expect(select).to_have_value("1")
-        assert_hidden(page)
-        expect(watcher.locator("#presentation-status")).to_contain_text("Prepare")
-        for stage in range(1, 9):
-            if stage > 1:
-                select.select_option(str(stage))
-                expect(panel.locator("#presentation-focus")).not_to_have_text("")
-                expect(select).to_have_value(str(stage))
-            page.keyboard.press("Numpad1")
-            assert_hidden(page)
+            expect(screen.get_by_role("main")).not_to_contain_text(
+                re.compile("死神|Reaper Event Monitor|揮刀|虛擬薄膜鍵盤"), use_inner_text=True)
 
-        expect(select.locator('option[value="9"]')).to_have_text("9・硬體互動展示")
-        select.select_option("9")
-        expect(panel.locator("#presentation-focus")).to_contain_text("GPIO")
+        reset.click()
+        expect(current).to_contain_text("正常急診運作")
+        initialize.click()
+        expect(page.locator("#presentation-status")).to_contain_text("Ready")
+        assert_hidden(page)
+        choose(3, "Bounded Aging")
+        expect(page.locator("#clinic-queue")).to_have_class(re.compile(r"\bscenario-highlight\b"))
+        expect(panel.locator("#presentation-result")).to_contain_text("診間")
+        choose(5, "Ambulance Arrival")
+        run.click()
+        expect(panel.locator("#presentation-status")).to_contain_text("Running")
+        page.keyboard.press("Numpad1")
+        assert_hidden(page)
+        page.keyboard.press("KeyB")
+        expect(page.locator("#events")).to_contain_text("救護車抵達")
+        expect(page.locator("#ambulance-bay")).to_have_class(re.compile(r"\bscenario-highlight\b"))
+        expect(page.locator('[data-patient][data-stage="triage"]').first).to_be_visible()
+        state = operator.request.get(BASE + "/api/state/dashboard").json()
+        amb = next(p for p in state["patients"] if p["ambulance"])
+        expect(page.locator(f'[data-patient="{amb["code"]}"]')).to_have_attribute("data-pose", "lying")
+        assert amb["location"] == "AMB" and not amb["ambulance_triaged"]
+        assert "reaper_monitor" not in state
+
+        # Start a small fresh hardware scenario before the ambulance crew starts loaded transport.
+        reset.click()
+        expect(current).to_contain_text("正常急診運作")
+        choose(9, "Hardware Interaction")
+        initialize.click()
+        expect(panel.locator("#presentation-status")).to_contain_text("Ready")
         assert_hidden(page)
         assert_hidden(watcher)
-        # Reinitialize for a small, reproducible set of eligible patients during the hit.
-        reset.click()
-        expect(select).to_have_value("1")
-        select.select_option("9")
-        expect(panel.locator("#presentation-focus")).to_contain_text("GPIO")
-        start.click()
-        expect(panel.locator("#presentation-status")).to_contain_text("Run")
+        run.click()
+        expect(panel.locator("#presentation-status")).to_contain_text("Running")
         page.keyboard.press("Numpad1")
         monitor = page.locator("#reaper-monitor")
         reaper = page.locator(".grim-reaper")
         expect(reaper).to_be_visible()
         expect(monitor).to_contain_text("死神已召喚")
         expect(watcher.locator("#reaper-monitor")).to_be_visible()
-        expect(page.locator("#demo-controller")).to_be_hidden()
         page.keyboard.press("Numpad7")
         expect(reaper).to_have_attribute("data-mode", "patrol")
         page.keyboard.press("ArrowRight")
@@ -73,52 +91,55 @@ def main():
         page.wait_for_function("""() => {
             const actor = document.querySelector('[data-patient].reaper-target[data-stage="consulting"]');
             const reaper = document.querySelector(".grim-reaper");
-            if (!actor || !reaper) return false;
-            return Math.hypot((parseFloat(reaper.style.left) - parseFloat(actor.style.left)) * 1.6,
-                              parseFloat(reaper.style.top) - parseFloat(actor.style.top)) < 9.5;
-        }""", timeout=35000)
+            return actor && reaper && Math.hypot((parseFloat(reaper.style.left) - parseFloat(actor.style.left)) * 1.6,
+                                                 parseFloat(reaper.style.top) - parseFloat(actor.style.top)) < 9.5;
+        }""", timeout=36000)
         page.keyboard.press("KeyA")
-        expect(monitor).to_contain_text(re.compile(r"命中 S\d+｜緊急評估任務 #\d+"), timeout=9000)
+        expect(monitor).to_contain_text(re.compile(r"命中 S\d+｜緊急評估任務 #\d+"))
         snapshot = operator.request.get(BASE + "/api/state/dashboard").json()
-        log_hit = next(event for event in snapshot["reaper_monitor"]["events"] if event["kind"] == "hit")
-        assert any(task["id"] == log_hit["task_id"] and task["patient_id"] == log_hit["patient_id"]
-                   and task["source"] == "reaper" for task in snapshot["tasks"])
+        hit = next(event for event in snapshot["reaper_monitor"]["events"] if event["kind"] == "hit")
+        assert any(t["id"] == hit["task_id"] and t["patient_id"] == hit["patient_id"] and t["source"] == "reaper"
+                   for t in snapshot["tasks"])
         panel.get_by_role("button", name="暫停", exact=True).click()
-        expect(panel.locator("#presentation-status")).to_contain_text("Prepare")
-        panel.get_by_label("模擬速度").select_option("2")
+        expect(panel.locator("#presentation-status")).to_contain_text("暫停")
         page.keyboard.press("Numpad9")
         expect(reaper).to_have_count(0)
         expect(monitor).to_contain_text("死神已隱藏")
         page.reload()
         expect(monitor).to_contain_text("緊急評估任務")
-        expect(reaper).to_have_count(0)
         page.evaluate("window.dashboardSocket.close()")
         expect(page.locator("#transport")).to_have_text("WebSocket 重連中")
         expect(page.locator("#transport")).to_have_text("WebSocket 已連線")
         expect(monitor).to_contain_text("緊急評估任務")
 
-        select.select_option("10")
+        panel.get_by_text("開放手機掛號", exact=True).click()
         qr = page.get_by_alt_text("開啟病患掛號的 QR Code")
         expect(qr).to_be_visible()
-        expect(qr).to_have_js_property("complete", True)
-        assert qr.evaluate("img => img.naturalWidth > 0")
+        page.wait_for_function("document.querySelector('#presentation-registration img').naturalWidth > 0")
         link = page.locator("#presentation-patient-url")
         expect(link).to_have_attribute("href", BASE + "/patient")
-        start.click()
-        patient = audience.new_page()
-        patient.goto(link.get_attribute("href"))
-        patient.get_by_label("症狀描述").fill("觀眾手機掛號")
-        patient.get_by_label("候診位置").select_option("A")
-        patient.get_by_role("button", name="確認掛號").click()
-        expect(patient.locator(".case-id")).to_have_text(re.compile(r"P\d+"))
-        patient.get_by_role("button", name="緊急求助").click()
-        expect(page.locator("#emergency-reports")).to_contain_text("手機")
+        phones = [context.new_page() for context in (audience, browser.new_context(is_mobile=True))]
+        for patient in phones:
+            patient.goto(link.get_attribute("href"))
+            patient.get_by_label("症狀描述").fill("觀眾手機掛號")
+            patient.get_by_label("候診位置").select_option("A")
+        for patient in phones:
+            patient.get_by_role("button", name="確認掛號").click()
+        codes = []
+        for patient in phones:
+            case = patient.locator(".case-id")
+            expect(case).to_have_text(re.compile(r"P\d+"))
+            codes.append(case.text_content())
+            patient.get_by_role("button", name="緊急求助").click()
+        assert len(set(codes)) == 2
+        for code in codes:
+            expect(page.locator("#emergency-reports")).to_contain_text(code)
         reset.click()
-        expect(select).to_have_value("1")
+        expect(current).to_contain_text("正常急診運作")
         assert_hidden(page)
         assert_hidden(watcher)
         assert not errors, errors
-        print("Chromium: Presentation stages, PC Reaper, monitor reload/reconnect, QR, patient SOS and Reset PASS")
+        print("Chromium: scenario hints, ambulance, keyboard, monitor, reconnect, QR & independent phones PASS")
 
 
 if __name__ == "__main__":

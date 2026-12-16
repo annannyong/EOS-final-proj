@@ -1,8 +1,8 @@
 CC ?= cc
 CFLAGS ?= -O2
 WARNINGS = -std=c11 -Wall -Wextra -Wpedantic -Werror -pthread
-SOURCES = main.c scheduler.c keypad_filter.c led.c
-HEADERS = core.h keypad.h congestion.h led.h
+SOURCES = main.c scheduler.c keypad_filter.c led.c buzzer.c
+HEADERS = core.h keypad.h congestion.h led.h buzzer.h
 
 .PHONY: all gpio clean
 all: er-core

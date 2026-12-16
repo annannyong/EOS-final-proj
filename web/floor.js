@@ -345,7 +345,7 @@ export function createFloor() {
     const rack = task.cart_origin || "PARK";
     const park = inside(rack, trolley);
     const approach = outward(rack, trolley, false);
-    const pickup = task.reuse_trolley || task.return_only ? bedside(task.location) : inside(task.location, patient);
+    const pickup = (task.reuse_trolley || task.return_only) && task.location !== "AMB" ? bedside(task.location) : inside(task.location, patient);
     const patientPath = [...approach, ...outward(task.location, patient, false).reverse()];
     const start = outward(task.location, patient, false);
     start[0] = pickup;
@@ -402,6 +402,11 @@ export function createFloor() {
       pose = timedPath(patientPath, stageClock, paused(task.route_simulated), task.empty_leg_ms);
       phase = pose.finished ? "awaiting_pickup" : "to_patient";
       cartPose(cart, pose, phase);
+    } else if (task.reception && task.status === "arrived") {
+      pose = { point: pickup };
+      phase = "ambulance_triage";
+      pushing = false;
+      cartPose(cart, pose, "occupied_ambulance", task.patient);
     } else if (task.status === "picked_up") {
       pose = timedPath(loadedPath, stateClock(task.arrival_at, task.arrival_simulated), paused(task.arrival_simulated));
       phase = pose.finished ? "awaiting_delivery" : "to_bed";
@@ -412,6 +417,7 @@ export function createFloor() {
     }
     const marker = {
       assigned: "待接單", fetch_cart: "取床", to_patient: "接人", awaiting_pickup: "等接人",
+      ambulance_triage: "入口檢傷",
       to_bed: "推床", awaiting_delivery: "等送達", returning: "歸還", parking_cart: "安全暫放",
     }[phase];
     paint(actor, pose, phase, marker);
@@ -497,11 +503,7 @@ export function createFloor() {
     if (!reaper.hidden && !reaper.isConnected) people.append(reaper);
     else if (reaper.hidden && reaper.isConnected) reaper.remove();
     const now = clock(time, true);
-    const arrival = c?.ambulance_patient ? Math.max(0, Math.min(1, (now - c.ambulance_at) / c.ambulance_ms)) : 1;
-    const arriving = !reduceMotion() && arrival < 1;
-    ambulance.dataset.arriving = String(arriving);
-    if (arriving) ambulance.style.setProperty("--arrival", (20 * (1 - arrival)) + "px");
-    if (reaper.hidden) return sim.running && arriving;
+    if (reaper.hidden) return false;
     const fraction = c.move_ms ? Math.max(0, Math.min(1, (now - c.move_at) / c.move_ms)) : 1;
     const point = reduceMotion() ? c.to : c.from.map((coordinate, i) => coordinate + (c.to[i] - coordinate) * fraction);
     reaper.style.left = `${point[0]}%`;
@@ -514,7 +516,7 @@ export function createFloor() {
     reaper.style.setProperty("--swing", `${pose}deg`);
     reaper.style.setProperty("--slash", animatingAttack && swing > .35 ? String(Math.sin(swing * Math.PI)) : "0");
     reaper.dataset.attacking = String(animatingAttack);
-    return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until || arriving);
+    return sim.running && (fraction < 1 || animatingAttack || now < c.hit_until);
   }
 
   function casePosition(id) {
@@ -571,7 +573,13 @@ export function createFloor() {
     cancelAnimationFrame(frame);
     if (!state) return;
     riding.clear();
-    const drawAgain = drawReaper(time);
+    const arrivals = (state.ambulance_arrivals || []).filter(event => clock(time, true) - event.at_ms < 2000);
+    const latestArrival = Math.max(-Infinity, ...arrivals.map(event => event.at_ms));
+    const progress = Math.min(1, Math.max(0, (clock(time, true) - latestArrival) / 1600));
+    const arriving = !reduceMotion() && progress < 1;
+    ambulance.dataset.arriving = String(arriving);
+    if (arriving) ambulance.style.setProperty("--arrival", (20 * (1 - progress)) + "px");
+    const drawAgain = drawReaper(time) || (state.simulation.running && arriving);
     const hit = state.controller?.hit_until > clock(time, true) ? state.controller.hit_patient : 0;
     const selected = state.controller?.visible ? state.controller.target : 0;
     for (const cart of carts.values()) cart.hidden = true;
@@ -585,7 +593,8 @@ export function createFloor() {
         cartPose(cart, { point: inside("PARK", { cartSlot: Number(resource.id.slice(1)) }) }, "available");
       } else if (["occupied_waiting", "occupied_consultation"].includes(resource.status)) {
         const patient = state.patients.find(p => p.id === resource.patient_id);
-        if (patient) cartPose(cart, { point: bedside(resource.location) }, resource.status, patient.code);
+        if (patient) cartPose(cart, { point: resource.location === "AMB" ? inside("AMB", actorFor(patient.code, "patient")) :
+          bedside(resource.location) }, resource.status, patient.code);
       } else {
         const task = state.tasks.find(task => task.id === resource.task_id);
         if (task?.return_only && !task.nurse) cartPose(cart, { point: bedside(task.location) }, "reserved");

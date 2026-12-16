@@ -40,7 +40,8 @@ class Browser:
             response = error
         with response:
             result = json.load(response)
-            if response.status != status:
+            expected = status if isinstance(status, tuple) else (status,)
+            if response.status not in expected:
                 raise AssertionError(f"{path}: expected {status}, got {response.status}: {result}")
             return result
 
@@ -283,7 +284,9 @@ class DemoTest(unittest.TestCase):
     def test_stretcher_need_is_recorded_only_when_simulated_triage_completes(self):
         self.simulation("reset", seed=43, initial=7, interval=30, speed=4)
         state = self.staff.state()
-        self.assertTrue(all(not p["needs_stretcher"] for p in state["patients"] if p["status"] == "triage"))
+        walk_ins = [p for p in state["patients"] if p["status"] == "triage" and not p["ambulance"]]
+        self.assertTrue(walk_ins)
+        self.assertTrue(all(not p["needs_stretcher"] for p in walk_ins))
         candidate = next(p for p in state["patients"] if p["code"] == "S07")
         self.assertGreater(candidate["level"], 1)
         self.simulation("start")
@@ -476,8 +479,9 @@ class DemoTest(unittest.TestCase):
         self.assertIn(self.case_state(case)["status"], {"wait_er", "er_reserved"})
         self.simulation("reset", seed=43, initial=5)
         reset = self.staff.state()["controller"]
-        self.assertEqual((reset["target"], reset["attacks"], reset["attack_event_id"]), (0, 0, 0))
-        self.assertFalse(reset["visible"])
+        self.assertNotIn("target", reset)
+        self.assertNotIn("attacks", reset)
+        self.assertNotIn("visible", reset)
         self.key("1", state=scene, status=409)
 
     def test_controller_deterioration_waits_for_current_transport_handoff(self):
@@ -518,7 +522,7 @@ class DemoTest(unittest.TestCase):
     def test_reaper_preempts_a_safe_task_when_all_nurses_are_working(self):
         self.load("consult")
         _, case = self.claim("P08")
-        self.simulation("reset", seed=43, initial=12, interval=30, speed=1)
+        self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
         self.simulation("event", event="rescue_preempt")
         routine = [t for t in self.staff.state()["tasks"] if t["kind"] == "escort"]
         self.assertEqual(len({t["nurse"] for t in routine}), 9)
@@ -638,7 +642,7 @@ class DemoTest(unittest.TestCase):
         self.key("D")
         observed = phone.state("patient")
         self.assertEqual(observed["task"]["source"], "controller")
-        self.assertIsNotNone(observed["patient"]["follow_up"])
+        self.assertIsNone(observed["patient"]["follow_up"])
         self.assertEqual(observed["patient"]["location"], "B01")
         self.key("C")
         tasks = [t for t in self.staff.state()["tasks"] if t["source"] == "controller"]
@@ -942,7 +946,7 @@ class DemoTest(unittest.TestCase):
 
     def test_en_route_preemption_keeps_checkpoint_and_rejects_stale_lease(self):
         self.resources(nurses=3, trolleys=1)
-        self.simulation("reset", initial=8)
+        self.simulation("reset", initial=5)
         self.simulation("event", event="rescue_preempt")
         escorts = [t for t in self.staff.state()["tasks"] if t["kind"] == "escort"]
         self.assertEqual(len(escorts), 3)
@@ -1071,7 +1075,7 @@ class DemoTest(unittest.TestCase):
             self.assertEqual(len(treatments), len(set(treatments)))
             self.assertEqual(state["capacity"]["er"], 1)
             time.sleep(.08)
-        self.simulation("reset", initial=5, seed=47)
+        self.reset_when_safe(initial=5, seed=47)
         self.assertTrue(people <= {p["id"] for p in self.staff.state()["patients"]})
 
     def test_registered_patient_help_and_duplicate_staff(self):
@@ -1483,7 +1487,10 @@ class DemoTest(unittest.TestCase):
     def test_general_aging_at_120_seconds_and_escalation_preserve_wait(self):
         self.resources(doctors=1, er=1)
         self.simulation("aging", aging_interval=60)
-        self.simulation("reset", initial=5, interval=30, speed=4, seed=42)
+        self.presentation("reset_all", seed=42)
+        self.presentation("exit")
+        self.simulation("configure", interval=30, speed=4)
+        self.simulation("arrivals", auto_arrivals=False)
         _, doctor_case = self.register()
         self.triage(doctor_case)
         self.visit(doctor_case, "start", doctor="D01")
@@ -1650,6 +1657,26 @@ class DemoTest(unittest.TestCase):
     def simulation(self, action, **options):
         return self.staff.send("/api/demo/simulation", {"action": action, **options})
 
+    def presentation(self, action, **options):
+        state = self.staff.state()
+        return self.staff.send("/api/demo/presentation", {
+            "action": action, "stage": state["presentation"]["stage"],
+            "scene": state["scene"], "instance": state["instance"], **options,
+        })
+
+    def reset_when_safe(self, **options):
+        self.simulation("arrivals", auto_arrivals=False)
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            self.simulation("pause")
+            result = self.staff.send("/api/demo/simulation", {"action": "reset", **options}, status=(200, 409))
+            if "detail" not in result:
+                return result
+            self.assertIn("安全", result["detail"])
+            self.simulation("start")
+            time.sleep(.35)
+        self.fail("Simulated clinical work did not reach a safe reset point")
+
     def wait_for_dashboard(self, test, timeout=16):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -1667,7 +1694,7 @@ class DemoTest(unittest.TestCase):
         self.simulation("reset", seed=31415, initial=13, speed=4)
 
         def seeded_cases():
-            return [(p["code"], p["level"], p["needs_bed"], p["ambulance"], p["movement"]["at"])
+            return [(p["code"], p["level"], p["needs_bed"], p["ambulance"], (p["movement"] or {}).get("at"))
                     for p in self.staff.state()["patients"] if p["simulated"]]
 
         first = seeded_cases()
@@ -1707,7 +1734,10 @@ class DemoTest(unittest.TestCase):
         self.simulation("reset", initial=12, speed=4)
         self.simulation("event", event="surge")
         snapshot = self.staff.state()
-        self.assertEqual(snapshot["statistics"]["preempted"], 8)
+        reception = [t for t in snapshot["tasks"] if t.get("reception") and t["nurse"]]
+        self.assertTrue(reception)
+        self.assertEqual(snapshot["statistics"]["preempted"], 7)
+        self.assertTrue(all(t["status"] == "assigned" for t in reception))
         self.assertTrue(any(t["status"] == "queued" and t["kind"] == "aid" for t in snapshot["tasks"]))
         self.assertEqual(len({t["nurse"] for t in snapshot["tasks"] if t["nurse"]}), 9)
         phone, _ = self.register()
@@ -1715,18 +1745,23 @@ class DemoTest(unittest.TestCase):
         bell = self.staff.send("/api/demo/bell", {})
         self.assertEqual((manual["source"], manual["status"]), ("mobile", "queued"))
         self.assertEqual((bell["source"], bell["status"]), ("demo_bell", "queued"))
-        for _ in range(3):
-            task = next(t for t in self.staff.state()["tasks"]
+        for _ in range(7):
+            current = {t["id"]: t for t in self.staff.state()["tasks"]}
+            if all(current[request["id"]]["status"] == "assigned" for request in (manual, bell)):
+                break
+            task = next(t for t in current.values()
                         if t["source"] == "simulation" and t["kind"] == "aid" and t["status"] == "assigned")
             self.action(task, "accept")
             self.action(task, "arrive")
             self.action(task, "complete")
+        else:
+            self.fail("Phone and bell requests did not get a nurse after simulated work was completed")
         current = {t["id"]: t for t in self.staff.state()["tasks"]}
         manual, bell = current[manual["id"]], current[bell["id"]]
         self.action(manual, "accept")
         self.action(bell, "accept")
         simulated = next(t for t in self.staff.state()["tasks"]
-                         if t["source"] == "simulation" and t["status"] == "assigned")
+                         if t["source"] == "simulation" and t["kind"] == "aid" and t["status"] == "assigned")
         staff_phone = self.browser()
         staff_phone.login()
         taken = self.action(simulated, "accept", client=staff_phone)
@@ -1809,6 +1844,28 @@ class DemoTest(unittest.TestCase):
         self.wait_for_dashboard(lambda state: any(t["id"] == aid["id"] and t["status"] == "done"
                                                 for t in state["history"]))
 
+    def test_reset_all_preserves_a_real_phone_patients_loaded_trolley_and_bed(self):
+        phone, patient = self.prepare_bed()
+        task = self.assigned_transport(patient)
+        self.action(task, "accept")
+        self.action(task, "pickup")
+        self.presentation("select", value=1)
+        self.addCleanup(self.presentation, "exit")
+        self.presentation("initialize")
+        self.presentation("reset_all")
+
+        state = self.staff.state()
+        live = next(t for t in state["tasks"] if t["id"] == task["id"])
+        for key in ("id", "lease", "nurse", "trolley", "destination"):
+            self.assertEqual(live[key], task[key])
+        self.assertEqual(live["status"], "picked_up")
+        self.assertTrue(any(t["id"] == live["trolley"] and t["task_id"] == live["id"] for t in state["trolleys"]))
+        bed = next(b for b in state["beds"] if b["location"] == live["destination"])
+        self.assertEqual((bed["status"], bed["patient_id"]), ("reserved", patient["id"]))
+        self.assertEqual(phone.state("patient")["patient"]["id"], patient["id"])
+        self.action(live, "deliver")
+        self.assertEqual(self.case_state(patient)["status"], "bed")
+
     def test_staff_takeover_freezes_auto_work_but_allows_manual_actions(self):
         self.simulation("start", initial=10, interval=30)
         phone, case = self.register()
@@ -1845,7 +1902,7 @@ class DemoTest(unittest.TestCase):
         self.addCleanup(self.configure_care)
         self.simulation("reset", initial=15, interval=3, speed=4)
         self.simulation("event", event="timeout")
-        original = next(t for t in self.staff.state()["tasks"] if t["source"] == "simulation")
+        original = next(t for t in self.staff.state()["tasks"] if t["source"] == "simulation" and t["kind"] == "aid")
         self.simulation("event", event="beds")
         self.simulation("start")
         snapshot = self.wait_for_dashboard(lambda state: state["statistics"]["reassigned"] > 0)
@@ -1878,9 +1935,14 @@ class DemoTest(unittest.TestCase):
         else:
             self.fail("Did not reach a full ward with an eligible discharge")
         index, case = dischargeable
-        waiting = {p["id"] for p in snapshot["patients"] if p["status"] == "wait_bed"}
+        blocked = {t["patient_id"] for t in snapshot["tasks"] if t["kind"] in {"aid", "site"} or
+                   (t["kind"] == "transport" and t["status"] != "returning")}
+        waiting = [p for p in snapshot["patients"] if p["status"] in {"wait_bed", "wait_recovery"} and
+                   p["id"] not in blocked]
+        self.assertTrue(waiting)
+        expected = min(waiting, key=lambda p: p["bed_order"])
         self.staff.send(f"/api/staff/bed/{case['id']}/release", {"role": case["primary_doctor_id"]})
-        self.assertIn(self.staff.state()["beds"][index]["patient_id"], waiting)
+        self.assertEqual(self.staff.state()["beds"][index]["patient_id"], expected["id"])
 
 
 if __name__ == "__main__":

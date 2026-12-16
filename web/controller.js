@@ -17,12 +17,12 @@ const results = {
   swinging: "揮刀中", cancelled: "已取消揮刀", hit: "命中，已請護理師緊急評估", miss: "落空，目標已移動或失去資格",
   no_target: "沒有有效目標", out_of_range: "目標超出攻擊範圍", cooldown: "攻擊冷卻中",
   paused_or_hidden: "請先召喚死神並開始模擬", event_cooldown: "展示事件冷卻中",
-  start_required: "請先開始模擬", ambulance: "第 1 級病患由救護車送達",
+  start_required: "請先開始模擬", ambulance: "救護車抵達，等待推床接駁",
   surge: "已觸發同時緊急求助", observation: "已通知主責醫師與護理師",
   no_observation: "沒有符合條件的留觀病患", capacity: "展示容量不足",
 };
 
-export function createController() {
+export function createController(devMode) {
   const panel = $("#demo-controller");
   const keypad = $("#virtual-keypad");
   const pc = $("#pc-keypad");
@@ -139,7 +139,7 @@ export function createController() {
         state?.presentation?.stage !== snapshot.presentation?.stage ||
         (state?.simulation?.running && !snapshot.simulation?.running)) release();
     state = snapshot;
-    panel.hidden = !state.online || !state.demo || !state.authenticated || Boolean(state.presentation?.stage);
+    panel.hidden = !devMode || !state.online || !state.demo || !state.authenticated || Boolean(state.presentation?.stage);
     if (panel.hidden) panel.open = false;
     const c = state.controller;
     for (const button of buttons.values()) button.disabled = !allowed();

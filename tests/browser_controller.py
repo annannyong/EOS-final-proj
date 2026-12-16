@@ -19,7 +19,7 @@ def main():
         screen = context.new_page()
         errors = []
         screen.on("pageerror", lambda error: errors.append(str(error)))
-        screen.goto(BASE + "/dashboard")
+        screen.goto(BASE + "/dashboard?developer=1")
         expect(screen.locator("#transport")).to_have_text("WebSocket 已連線")
         expect(screen.locator("#floor")).to_have_attribute("data-motion", "full")
         panel = screen.locator("#demo-controller")
