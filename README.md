@@ -73,7 +73,7 @@ N01、N02 優先檢傷，N03～N05 優先一般任務，N09 優先巡房。緊�
 | 主走廊 | 串連各區門口，右端有救護車入口 |
 | 走廊下側 | 加候／掛號入口 → TR01／TR02 與醫師待命 → 護理站與 T01～T10 → B01～B10 → W01～W10 與 OR01 |
 
-一般掛號病患先走到候診椅。主候診區共有 20 張椅子，額滿時後到病患前往入口旁的加候位置。待檢傷病患在候診區等候，只有 C Core 預留到檢傷站及護理師後，才會從目前位置出發。護理師同步從實際位置前往。病患和護理師抵達後才開始檢傷並開放「完成檢傷」。已確認第 1 級的救護車病患直接走急救分流。
+一般掛號病患先走到候診椅。主候診區共有 20 張椅子，額滿時後到病患前往入口旁的加候位置。待檢傷病患在候診區等候，只有 C Core 預留到檢傷站及護理師後，才會從目前位置出發。護理師同步從實際位置前往。病患和護理師抵達後才開始檢傷並開放「完成檢傷」。救護車病患留在入口等推床接駁並接受入口檢傷。完成交接與檢傷後，第 1 級走急救分流，其餘依結果進入急救或臥床候診。
 
 | 檢傷完成後 | 流程 |
 | --- | --- |
@@ -303,7 +303,7 @@ ER_DEMO=1 ./rpi/er-core
 ER_DEMO=1 .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
 ```
 
-開啟 `http://127.0.0.1:3000/dashboard`，在「自動模擬」以 `er`／`er-demo` 登入。重設並開始場景。展開 Dashboard 的「開發工具」，直接點選虛擬鍵盤，或勾選「開啟 PC 鍵盤控制」。輸入欄或表單有焦點時，先點平面圖空白處離開表單。解除勾選、失焦、分頁隱藏與斷線都會停止送出長按事件。
+開啟 `http://127.0.0.1:3000/dashboard?developer=1`，在「自動模擬」以 `er`／`er-demo` 登入。重設並開始場景。開啟登入後的 `/dashboard?developer=1` 並展開「開發工具」，直接點選虛擬鍵盤，或勾選「開啟 PC 鍵盤控制」。輸入欄或表單有焦點時，先點平面圖空白處離開表單。解除勾選、失焦、分頁隱藏與斷線都會停止送出長按事件。
 
 | 薄膜／虛擬按鍵 | 功能 | PC 按鍵 |
 | --- | --- | --- |
@@ -405,7 +405,7 @@ ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
   .venv/bin/python -m uvicorn server.app:app --host 0.0.0.0 --port 3000
 ```
 
-手機與 PC 在同一區網，查 PC 的 `hostname -I`，用 `http://<PC區網IP>:3000/patient` 掛號，醫護用 `/staff` 接單。Dashboard 控制面板應顯示「GPIO 邊緣事件」或「GPIO 輪詢」。照上表逐鍵按下並放開，核對亮起的按鍵、來源 `RPi GPIO` 和對應結果。方向鍵另外驗證長按和鬆手。先為 D 準備留觀案件，再測 B、C、D，最後按既有 GPIO17 按鈴核對求助事件。若鍵位錯置，先檢查排線順序。若初始化失敗，檢查權限、chip、offset、重複線路及 GPIO17 衝突，再按需切換輪詢或使用外接上拉。初始化故障時 PC 與虛擬鍵盤仍可操作。GPIO character device 能確認線路已開啟，無法在閒置時判斷薄膜鍵盤是否已插入。
+手機與 PC 在同一區網，查 PC 的 `hostname -I`，用 `http://<PC區網IP>:3000/patient` 掛號，醫護用 `/staff` 接單。退出正式展示並開啟登入後的 `/dashboard?developer=1`。控制面板應顯示「GPIO 邊緣事件」或「GPIO 輪詢」。照上表逐鍵按下並放開，核對亮起的按鍵、來源 `RPi GPIO` 和對應結果。方向鍵另外驗證長按和鬆手。先為 D 準備留觀案件，再測 B、C、D，最後按既有 GPIO17 按鈴核對求助事件。若鍵位錯置，先檢查排線順序。若初始化失敗，檢查權限、chip、offset、重複線路及 GPIO17 衝突，再按需切換輪詢或使用外接上拉。初始化故障時 PC 與虛擬鍵盤仍可操作。GPIO character device 能確認線路已開啟，無法在閒置時判斷薄膜鍵盤是否已插入。
 
 ### 控制器與 EOS 技術
 
@@ -421,15 +421,32 @@ ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
 4. 按 `B` 叫救護車，按 `C` 讓多位病患同時求助。查看滿載、資源預留及安全搶占。
 5. 等病患入住留觀床，按 `D` 觀察醫護通知及床旁評估。按 `0` 暫停檢視隊列，再按一次接續。按 `9` 隱藏死神。
 
-## I・Final Presentation Mode
+## Scenario-based Live Demonstration
 
-開啟 Dashboard、登入院內帳號，在新面板確認 Seed，按「初始化／Reset Presentation」。第 1 階段會準備 5 位模擬病患、9 位護理師、2 個檢傷站、3 間一般診間、2 張急救床、1 間手術室、10 張留觀床與 10 張推床，停在 Prepare，初始 1× 且關閉持續自動到院。按「開始／繼續」讓 C Core 使用既有排程處理案件。可直接選階段，或按上一階段、下一階段及重新準備本階段。階段切換會暫停並沿用既有病患、任務、資源預留與效能紀錄。
+登入 Dashboard 並展開情境面板。直接選擇情境只改變引導與高亮，系統與當前工作持續運作。選 **初始化情境** 後按 **開始／繼續**，可觀察真實的 Ready 條件。已有合適案件時選 **沿用目前狀態**。預設持續到院，每 10 個模擬秒新增一人，可設定 Seed、1×／2×／4×和間隔，並可選 Drain。手機、人工照護與硬體輸入仍沿原本的事件與排程路徑。
 
-已準備過的階段沿用同一組模擬病患。案件已完成時，可查看歷史紀錄或按該階段提示利用正常掛號與醫護操作補足條件。第 8 階段的負載按鈕分批加入新的模擬病患。Reset 重新初始化展示與模擬案例，保留手機掛號及其照護。要使用 A～H，先「結束展示」，再從自動模擬選擇情境。
+| 情境 | 準備與觀察 |
+| --- | --- |
+| 1 正常急診 | 初始化六位不同等級病患，觀察正常掛號、檢傷和看診 |
+| 2 Priority Scheduling | 用真實診療占用診間，觀察釋出後的候診人選 |
+| 3 Bounded Aging | 暫時設 Aging 5 秒，觀察真實候診期間 Level 5 的有效優先權 |
+| 4 Emergency Preemption | 依啟用護理師建立帶位工作，再以 SOS 或按鈴觀察可安全搶占、恢復及逾時 |
+| 5 Ambulance Arrival & ER | 用 B 或 Dashboard 按鈕觸發，觀察入口接駁、檢傷、推床及急救 |
+| 6 Resource Contention | 安排多位需急救病患，觀察滿床、現場支援及釋放後補位 |
+| 7 Observation & Deterioration | 觀察留觀入住、巡房及複診，以既有急救評估展示異常 |
+| 8 Resource Load Indicator | 增加到院、設定速率或 Burst，觀察即時分數與實體 LED |
 
-第 9 階段「硬體互動展示」以 GPIO 4×4 或已登入 Dashboard 的 PC 鍵盤按 `1` 開始隱藏彩蛋。第一次成功召喚後才顯示人物及 Reaper Event Monitor。按 `9` 或離開該階段會隱藏人物，監控紀錄仍可查閱。暫停、倍速、重整和 WebSocket 重連保留揭露狀態。Reset Presentation 清除本場彩蛋狀態。展示時其他按鍵與按鈴沿用既有事件路徑。虛擬控制器可在一般模式的「開發工具」使用。命中建立既有的緊急評估任務，護理師評估結果由 C Core 排程接續處理。
+重設目前情境只處理這一情境的模擬病例。重設全部模擬清除模擬病例和本場狀態。兩者保留真實手機病例、Session 和其照護資源。活躍的載人轉送或尚需安全交接的照護會擋下重設。切換情境無須清空系統。QR Code 在面板「開放手機掛號」中顯示，網址取自 `ER_PATIENT_URL` 或 Dashboard 的連線來源。
 
-第 10 階段顯示可離線產生的掛號 QR Code。以手機先核對 QR Code 開啟的是 PC 區網上的 `/patient`，再開放觀眾掃描。操作順序、15 分鐘講稿、備援及實機驗收見 [期末 Demo 操作文件](docs/final-demo.md)。
+第九項為 **Hardware Interaction**，操作員流程收錄於期末 Demo 文件。投影頁面預設隱藏開發控制器，院內操作員可在一般模式使用 `/dashboard?developer=1`。 [15 分鐘中文講稿與實機驗收](docs/final-demo.md)
+
+### 救護車入口接駁
+
+背景到院、展示按鈕與 PC／GPIO B 鍵共用 C Core 的入口流程。病患先在 Ambulance Bay 用原有擔架等待。核心派護理師取空床、到入口確認交接並檢傷。入口檢傷不占 TR01／TR02。危急病患缺少推床時可先由核心安排現場支援，入口檢傷與急救醫師待命可並行。
+
+檢傷後依 Level 轉 ER 或 W01～W10。急救床滿載時維持原站位及占用推床，ER 釋出後按正常順位轉送。Dashboard 保留每位病患、接駁任務及位置。Staff 接管時可按「確認救護車交接」再「完成入口檢傷」。
+
+Exp1／Exp2 的 CLI、CSV 欄位與分析工具維持相容。救護車案件現在有真實接駁、入口檢傷及推床占用，故資源負載、派工反應與等待數值可能與歷史結果不同。既有正式資料的基準提交為 `dfefa4efb8a176f6e90047424497683194667df3`，實際工作樹差異保存在各輪 `run.json` 與 `source.diff`。本次修改基於 `cc3fdde`。 [實驗資料與方法](exp/README.md)
 
 ### 區網部署與切換
 
@@ -679,3 +696,24 @@ ER_LED_MODE=gpio ./rpi/er-core-gpio --led-test
 ```
 
 獨立測試依序亮綠、黃、紅再關閉。完成後可在相同變數下用 `ER_LED_MODE=gpio ER_DEMO=1 ER_BIND=0.0.0.0 ER_CORE_PORT=7100 ./rpi/er-core-gpio` 啟動整套 Core。LED 預設停用，PC 可用 `ER_LED_MODE=mock ./rpi/er-core --led-test` 驗證輸出序列。完整接線與實體按鍵、按鈕和 LED 驗收留待硬體整合。
+
+
+### Emergency Audio Indicator 蜂鳴器
+
+Raspberry Pi 示範將 Active Buzzer 的訊號線設為 GPIO18（BCM），即實體第 12 腳。鍵盤保留 Rows 5、6、13、19 及 Cols 12、16、20、21，緊急按鈴用 17，綠／黃／紅 LED 建議使用 22／23／24。確認 `gpioinfo` 的 chip 和 offset 後配線。蜂鳴器 GPIO 禁止與鍵盤、按鈴或 LED 共用同一 line。
+
+Active Buzzer 以電位切換控制。接線前查資料表，核對 3.3 V 邏輯、供電及電流。有獨立供電、較高電流或感性負載的蜂鳴器使用合適的驅動電路與保護元件，共用接地。Passive Buzzer 需要另外的音頻驅動。請勿將 5 V 接到 Pi GPIO。
+
+| 變數 | 作用 |
+| --- | --- |
+| `ER_BUZZER_MODE` | 預設 `off`。可選 `mock` 或 `gpio` |
+| `ER_BUZZER_CHIP` | 預設 `/dev/gpiochip0` |
+| `ER_BUZZER_LINE` | GPIO 模式需指定 line offset。展示例為 `18` |
+| `ER_BUZZER_ACTIVE_LOW` | 預設 `0`。低電位啟動的模組設 `1` |
+| `ER_BUZZER_DURATION_MS` | 預設 `1000`。長音使用此真實毫秒數 |
+
+用 `ER_BUZZER_MODE=mock ./rpi/er-core --buzzer-test` 測長響、短響兩次及關閉。RPi 先正常停止使用 GPIO 的 Core，再使用 `ER_BUZZER_MODE=gpio ER_BUZZER_LINE=18 ./rpi/er-core-gpio --buzzer-test`。模組需反相時加 `ER_BUZZER_ACTIVE_LOW=1`。Mock 會輸出 ON／OFF、類型、事件 ID、單調時鐘毫秒與實際輸出電位。
+
+GPIO 按鈴、手機 SOS、Staff 模擬按鈴、首次進入 RED、留觀確認危急，以及硬體互動成功建立緊急評估任務會發出長音。救護車到院是 200 ms、間隔 200 ms、再響 200 ms。重複請求沿用同一緊急任務時不重響。多個有效 SOS 共用最新的響鈴截止時間，醫療任務仍分開處理。
+
+蜂鳴器執行緒平時用 Condition Variable 等待，響鈴使用 `CLOCK_MONOTONIC` 並獨立於模擬倍速。Core 只提交有效事件。短音可由長音中止，並行警示以固定容量合併。Reset 取消被清除模擬病例的提示，仍有效的手機事件可繼續。程序退出會關閉輸出並釋放 GPIO。GPIO 設定或初始化失敗只停用蜂鳴器。

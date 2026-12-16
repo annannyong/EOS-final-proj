@@ -35,8 +35,9 @@ ERRORS = {
     "resource_busy": "無法停用正在使用或已預留的資源。",
     "protected_required": "請等護理師開始推送病患，或急救／手術支援就緒，再觸發此情境。",
     "observation_required": "目前沒有符合此情境的留觀病患或資源狀態。",
+    "unsafe_reset": "有病患正在轉送或接受無法安全中斷的照護。請繼續運行至交接完成再重設。",
     "capacity": "目前已達展示容量上限。",
-    "presentation_active": "請先結束期末展示，或使用 Reset Presentation 初始化。",
+    "presentation_active": "請先退出展示模式，或使用情境面板的「重設全部模擬」。",
     "presentation_cases": "目前沒有適合此事件的模擬病患。請等待現有照護結束或手動掛號。",
     "not_found": "找不到這筆案件或任務。",
     "controller_disabled": "C Core 未開啟展示控制。請以 ER_DEMO=1 啟動核心。",
@@ -195,13 +196,14 @@ class Simulation(BaseModel):
 
 
 class Presentation(BaseModel):
-    action: Literal["reset", "prepare", "run", "pause", "exit", "speed", "incident"]
-    stage: int = Field(ge=0, le=10)
+    action: Literal["select", "initialize", "continue", "reset_scenario", "reset_all",
+                    "run", "pause", "exit", "speed", "interval", "arrivals", "incident"]
+    stage: int = Field(ge=0, le=9)
     scene: int = Field(ge=0, le=2147483647)
     instance: str = Field(pattern=r"^\d+-\d+$", max_length=64)
     value: int = Field(default=0, ge=0, le=2147483647)
     seed: int = Field(default=42, ge=1, le=2147483647)
-    event: Literal["none", "timeout", "review", "busy_consultation", "crisis", "yellow", "red"] = "none"
+    event: Literal["none", "timeout", "ambulance", "round", "review", "busy_consultation", "crisis", "batch", "burst"] = "none"
 
 
 class ControllerKey(BaseModel):
@@ -255,7 +257,7 @@ def owned_patient(state, session):
     return None
 
 
-def project(state, view, session, role=None):
+def project(state, view, session, role=None, developer=False):
     meta = {"online": state is not None, "demo": DEMO}
     if view in {"staff", "dashboard"}:
         meta["authenticated"] = bool(session.get("staff"))
@@ -293,18 +295,24 @@ def project(state, view, session, role=None):
                  "congestion": state.get("congestion"), "resource_load": state.get("resource_load"),
                  "presentation": state.get("presentation") if DEMO else None,
                  "patients": [public_patient(p) for p in state["patients"]], "tasks": tasks}
-        if board["presentation"] and board["presentation"]["stage"]:
+        board["ambulance_arrivals"] = state.get("ambulance_arrivals", [])
+        stage = (board["presentation"] or {}).get("stage", 0)
+        presenting = bool(stage)
+        revealed = DEMO and state.get("reaper_revealed", False) and stage in {0, 9}
+        if presenting and revealed:
+            board["reaper_revealed"] = True
+            board["reaper_monitor"] = state.get("reaper_monitor")
+        if presenting or not revealed:
             board["events"] = [event for event in board["events"] if event["kind"] != "reaper"]
-            board["reaper_revealed"] = state["reaper_revealed"]
-            if state["reaper_revealed"]:
-                board["reaper_monitor"] = state.get("reaper_monitor")
-            else:
-                controller = board["controller"]
-                board["controller"] = {key: controller[key] for key in
-                                       ("enabled", "gpio", "ambulance_patient", "ambulance_at", "ambulance_ms", "last_key")}
-                for collection in ("tasks", "history", "emergencies"):
-                    board[collection] = [{**item, "source": "controller"} if item["source"] == "reaper" else item
-                                         for item in board[collection]]
+        if not revealed and not (developer and meta["authenticated"] and not presenting):
+            controller = board["controller"]
+            if controller:
+                key = controller.get("last_key")
+                board["controller"] = {name: controller[name] for name in ("enabled", "gpio")}
+                board["controller"]["last_key"] = key if key and key["key"] in "0*#BCD" else None
+            for collection in ("tasks", "history", "emergencies"):
+                board[collection] = [{**item, "source": "controller"} if item["source"] == "reaper" else item
+                                     for item in board[collection]]
         return board
     if not meta["authenticated"] or role not in ROLES:
         return meta
@@ -325,7 +333,7 @@ def project(state, view, session, role=None):
                           if doctor and p["primary_doctor_id"] == role],
         "cases": [public_patient(p, True) for p in state["patients"] if p["id"] in cases],
         "triage": [public_patient(p, True) for p in state["patients"]
-                   if can_triage and p["status"] == "triage"],
+                   if can_triage and p["status"] == "triage" and not p["ambulance"]],
         "nearby": [public_patient(p) for p in state["patients"]
                    if site and p["location"] == site["location"] and p["status"] not in {"discharged", "moving_bed", "moving_er", "moving_or", "moving_room"}],
         "suspended": [task for task in state["tasks"] if task["suspended_nurse"] and
@@ -384,7 +392,7 @@ async def demo_patient_qr(request: Request):
 
 
 @app.get("/api/state/{view}")
-async def get_state(view: Literal["patient", "staff", "dashboard"], request: Request, role: str = ""):
+async def get_state(view: Literal["patient", "staff", "dashboard"], request: Request, role: str = "", developer: bool = False):
     if view == "patient" and not request.session.get("patient_owner"):
         request.session["patient_owner"] = secrets.token_hex(32)
     try:
@@ -393,7 +401,7 @@ async def get_state(view: Literal["patient", "staff", "dashboard"], request: Req
         if error.status_code != 503:
             raise
         state = None
-    return project(state, view, request.session, role)
+    return project(state, view, request.session, role, developer)
 
 
 @app.post("/api/patient/register")
@@ -591,6 +599,7 @@ async def websocket_feed(websocket: WebSocket, view: Literal["patient", "staff",
     await websocket.accept()
     feed = websocket.app.state.feed
     role = websocket.query_params.get("role")
+    developer = websocket.query_params.get("developer") == "1"
     last_version = object()
     elapsed = 0
     sequence = -1
@@ -602,7 +611,7 @@ async def websocket_feed(websocket: WebSocket, view: Literal["patient", "staff",
                 sequence, state = feed.sequence, feed.state
             version = (state["instance"], state["revision"]) if state else None
             if version != last_version or elapsed >= heartbeat:
-                await websocket.send_json(project(state, view, websocket.session, role))
+                await websocket.send_json(project(state, view, websocket.session, role, developer))
                 last_version, elapsed = version, 0
             elapsed += 1
     except (WebSocketDisconnect, OSError):

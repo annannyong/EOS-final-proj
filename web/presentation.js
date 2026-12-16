@@ -1,17 +1,30 @@
-import { $, $$, escapeHtml, request } from "./shared.js";
+import { $, $$, escapeHtml, patientStatus, request, taskStatus, taskWait } from "./shared.js";
 
-const stages = [
-  ["系統初始化與架構介紹", "觀察 5 位模擬病患、護理站與診間。介紹 C Core、pthread、TCP 與 WebSocket。"],
-  ["病患掛號與檢傷", "投影 Patient 與 Staff。掛號後選擇護理師並負責檢傷，或開始模擬看兩個檢傷站分流。"],
-  ["Priority Scheduling 與 Aging", "比較檢傷等級與 Effective Priority。5 秒提升一級。開始後約 13 個模擬秒釋放本階段的候診條件。"],
-  ["推床與資源分配", "觀察床位預約、護理師取床、接走病患時釋出原診間、床旁交接與空車歸還。"],
-  ["緊急求助與安全搶占", "暫停時用手機 SOS 或實體按鈴，再開始。觀察原任務 ID、進度、恢復與接單逾時改派。"],
-  ["急救與手術流程", "觀察 Level 1、ER01／ER02 滿載與急救等待。第一位危急病患將在急救後進入手術流程。"],
-  ["留觀與醫師複診", "觀察留觀床、巡房、主責／代理醫師。安排複診後等醫師完成，再觸發再次急救。"],
-  ["資源負載與 LED", "記錄現有負載，依序增加到院。等待升級後繼續運行，觀察隊列消化與降級。"],
-  ["硬體互動展示", "確認 GPIO 控制器連線，開始模擬後操作實體鍵盤。觀察硬體事件如何進入排程。"],
-  ["開放觀眾手機掛號", "開始後請觀眾掃描 QR Code 掛號，並在 Patient 頁面測試 SOS。"],
+const scenarios = [
+  ["正常急診運作", "六位不同等級的背景病患", "開始後用手機掛號，請 Staff 檢傷。", "檢傷區、診間與 Patient", "正常檢傷、叫號、看診與離院。", ["#triage-slots", "#clinic-rooms"]],
+  ["Priority Scheduling", "由正常檢傷與診療占用開放診間，其他等級等待。", "等任一診間自然釋放。", "一般候診佇列、診間", "依有效優先權及等待時間叫號。", ["#clinic-queue", "#clinic-rooms"]],
+  ["Bounded Aging", "一般診間先由正常病患使用。Level 5 較早到院。", "觀察候診秒數與等級變化。", "一般候診佇列", "Level 5 最多升至 Priority 3，Level 2 仍優先。", ["#clinic-queue", "#aging-summary"]],
+  ["Emergency Preemption", "依啟用護理師數量準備一般帶位。", "用手機 SOS、實體按鈴或 Staff 備援。", "護理任務、暫停佇列、事件紀錄", "全員忙碌時，由核心判斷能否安全搶占，完成後恢復原任務。", ["#tasks", "#suspended-tasks", "#events"]],
+  ["Ambulance Arrival & ER", "救護車入口等待可用推床及護理師。", "按 4×4 的 B、PC 的 B 或按救護車抵達。", "救護車入口、推床、急救佇列", "護理師取床與交接，在入口檢傷後依 Level 推送。", ["#ambulance-bay", "#ambulance-reception", "#er-queue", "#er-slots"]],
+  ["Resource Contention", "多位需急救的病患按正常接駁與檢傷到院。", "讓接駁完成，觀察滿床與下一位補位。", "ER、OR、推床與候床", "同一項資源只分配一次。ER 滿載且有人等待時立即紅燈。", ["#er-slots", "#er-queue", "#or-slot", "#parking-slots"]],
+  ["Observation & Deterioration", "使用既有留觀病患，或安排新病患經正常診療入住。", "安排巡房、複診或緊急評估，亦可按 D。", "留觀床、主責醫師、照護歷史", "依評估結果安排複診或進一步急救。", ["#observation-care", "#emergency-reports"]],
+  ["Hospital Resource Load Indicator", "保留全院負載與正常到院。", "增加到院、測試突發，到院可恢復或選擇 Drain。", "實體 LED、即時資源負載、候診壓力", "顏色由 C Core 負載門檻與遲滯決定。", ["#resource-load", "#congestion-led"]],
+  ["Hardware Interaction", "保留正常醫療流程與實體裝置連線。", "依操作員流程使用已連接的鍵盤。", "急診平面圖與真實事件", "各裝置同步顯示 C Core 的處理結果。", ["#floor"]],
 ];
+
+const reasons = {
+  ...taskWait,
+  initialize: "請初始化情境或沿用目前系統。",
+  clinic: "等待啟用的一般診間被正常照護占用。",
+  queue: "等待至少兩位病患完成檢傷並進入一般候診。",
+  aging: "等待 Level 5 病患進入一般候診。",
+  nurses: "目前有空閒護理師，緊急任務可直接派工。",
+  preemptible: "目前沒有可安全搶占的任務。",
+  er: "等待急救床滿載且出現需要同一資源的病患。",
+  observation: "等待留觀床入住。",
+  safety_parking: "等待護理師完成空床安全暫放。",
+  ambulance_bay: "等候臥床候診位與轉送。",
+};
 
 export function createPresentation(refresh) {
   const panel = $("#presentation");
@@ -20,15 +33,16 @@ export function createPresentation(refresh) {
   const registration = $("#presentation-registration");
   const feedback = $("#presentation-feedback");
   const select = form.elements.stage;
-  let state;
+  const seed = form.elements.presentation_seed;
+  const speed = form.elements.presentation_speed;
+  const interval = form.elements.presentation_interval;
+  const arrivals = form.elements.presentation_arrivals;
+  let state, monitor, lastConfig, patientOptions, marked = [];
   let pending = false;
-  let lastScene;
-  let patientOptions;
   let registrationLoaded = false;
-  let monitor;
-  select.add(new Option("選擇展示階段", "0", true, true));
+  select.add(new Option("選擇展示情境", "0", true, true));
   select.options[0].disabled = true;
-  stages.forEach(([name], index) => select.add(new Option(`${index + 1}・${name}`, index + 1)));
+  scenarios.forEach(([name], index) => select.add(new Option(`${index + 1}・${name}`, index + 1)));
 
   function status(message = "") {
     feedback.textContent = message;
@@ -36,103 +50,137 @@ export function createPresentation(refresh) {
   }
 
   async function send(action, value = 0, event = "none") {
-    if (pending || !state?.online || !state.authenticated) return;
+    if (pending || !state?.online || !state.authenticated || !form.reportValidity()) return;
     const { instance, scene, presentation } = state;
     pending = true;
     status();
-    update(state);
     try {
       await request("/api/demo/presentation", {
-        action, stage: presentation.stage, scene, instance, value, seed: Number(form.elements.presentation_seed.value), event,
+        action, stage: presentation.stage, scene, instance, value, seed: Number(seed.value), event,
       });
     } catch (error) {
       status(error.message);
     } finally {
-      await refresh();
       pending = false;
-      update(state);
+      await refresh();
     }
   }
 
   form.addEventListener("submit", event => {
     event.preventDefault();
-    const action = event.submitter?.value;
+    const { value: action } = event.submitter || {};
     const stage = state?.presentation?.stage;
     event.submitter?.blur();
-    if (action === "previous" || action === "next") send("prepare", stage + (action === "next" ? 1 : -1));
-    else if (action) send(action, action === "prepare" ? stage : 0);
+    if (action === "previous" || action === "next") send("select", stage + (action === "next" ? 1 : -1));
+    else if (action) send(action);
   });
-  select.addEventListener("change", () => {
-    const target = Number(select.value);
-    select.blur();
-    send("prepare", target);
-  });
-  form.elements.speed.addEventListener("change", () => {
-    const speed = Number(form.elements.speed.value);
-    form.elements.speed.blur();
-    send("speed", speed);
-  });
+  function control(select, action, value) {
+    select.addEventListener("change", () => {
+      select.blur();
+      send(action, value());
+    });
+  }
+  control(select, "select", () => Number(select.value));
+  control(speed, "speed", () => Number(speed.value));
+  control(interval, "interval", () => Number(interval.value));
+  control(arrivals, "arrivals", () => Number(arrivals.checked));
   incidents.addEventListener("submit", event => {
     event.preventDefault();
     const button = event.submitter;
     if (!button) return;
     button.blur();
-    send("incident", Number(incidents.elements.patient.value), button.value);
+    if (button.value === "faster" || button.value === "normal") send("interval", button.value === "faster" ? 3 : 10);
+    else send("incident", Number(incidents.elements.patient.value), button.value);
   });
+  $("#presentation-jump").addEventListener("click", () => marked[0]?.scrollIntoView({ block: "center" }));
 
-  async function showRegistration() {
-    if (registrationLoaded) return;
-    registrationLoaded = true;
+  registration.addEventListener("toggle", async () => {
+    if (!registration.open || registrationLoaded) return;
     try {
       const { url } = await request("/api/demo/patient-url");
       const link = $("#presentation-patient-url");
       link.href = url;
       link.textContent = url;
-      $("#presentation-qr-error").hidden = true;
+      registrationLoaded = true;
     } catch (error) {
-      registrationLoaded = false;
       $("#presentation-qr-error").textContent = error.message;
       $("#presentation-qr-error").hidden = false;
     }
-  }
+  });
 
   function update(next) {
     state = next;
-    const stage = state.presentation?.stage ?? 0;
+    const scenario = state.presentation;
+    const stage = scenario?.stage;
     const running = state.simulation?.running;
-    const authorized = state.online && state.authenticated && state.presentation;
+    const configured = state.simulation?.configured;
+    const authorized = state.online && state.authenticated && scenario;
     panel.hidden = !state.demo;
     $("#presentation-login").hidden = state.authenticated;
     form.hidden = !authorized;
-    $("#presentation-details").hidden = !stage;
-    $("#presentation-status").textContent = !state.online ? "離線" : !stage ? "尚未初始化" :
-      running ? "Run・執行中" : "Prepare・已暫停";
+    $("#presentation-status").textContent = !state.online ? "離線" : !stage ? "請選擇情境" :
+      running ? (scenario.ready ? "Running・就緒" : "Running・等待條件") :
+      scenario.ready ? "Ready・暫停" : scenario.initialized ? "Prepare・暫停" : "Paused";
     if (!state.online) return;
-    if (lastScene !== state.scene) {
-      lastScene = state.scene;
-      form.elements.presentation_seed.value = stage ? state.simulation.seed : 42;
+    $("#presentation-details").hidden = !stage;
+    select.value = String(stage ?? 0);
+    const config = `${state.scene}:${state.simulation.seed}`;
+    if (lastConfig !== config) {
+      lastConfig = config;
+      seed.value = configured ? state.simulation.seed : 42;
     }
-    select.value = String(stage);
-    form.elements.speed.value = state.simulation.speed;
-    select.disabled = form.elements.speed.disabled = pending || !stage;
+    if (document.activeElement !== interval) interval.value = configured ? state.simulation.interval : 10;
+    speed.value = configured ? state.simulation.speed : 1;
+    arrivals.checked = state.simulation.auto_arrivals !== false;
+    speed.disabled = interval.disabled = arrivals.disabled = !stage || !configured;
     for (const button of $$("button", form)) {
-      button.disabled = pending || (button.value !== "reset" && (!stage ||
-        (button.value === "run" && running) || (button.value === "pause" && !running) ||
-        (button.value === "previous" && stage === 1) || (button.value === "next" && stage === stages.length)));
+      button.disabled = (button.value !== "reset_all" && !stage) ||
+        (button.value === "pause" && !running) || (button.value === "run" && running) ||
+        (button.value === "previous" && stage === 1) || (button.value === "next" && stage === scenarios.length);
     }
+    registration.hidden = !stage;
+    const description = scenarios[stage - 1];
+    let selectors = [];
+    if (description) {
+      const [name, conditions, action, location, expected, anchors] = description;
+      selectors = [...anchors];
+      $("#presentation-current").textContent = `${stage}・${name}`;
+      $("#presentation-conditions").textContent = stage === 3 ?
+        `${conditions} Aging 間隔 ${state.simulation.aging_interval} 秒。` : conditions;
+      $("#presentation-action").textContent = action;
+      $("#presentation-location").textContent = location;
+      $("#presentation-expected").textContent = expected;
+      const result = scenario.result;
+      const report = [];
+      if (scenario.waiting) report.push(reasons[scenario.waiting] || scenario.waiting);
+      if (result.patient_id) report.push(`${result.patient_code}（ID ${result.patient_id}）・${patientStatus[result.patient_stage]}`);
+      if (result.task_id) report.push(`任務 #${result.task_id}・${taskStatus[result.task_stage]}`);
+      if (result.nurse) {
+        const nurse = `N${String(result.nurse).padStart(2, "0")}`;
+        report.push(nurse);
+        selectors.push(`[data-nurse="${nurse}"]`);
+      }
+      if (result.trolley) {
+        const trolley = `T${String(result.trolley).padStart(2, "0")}`;
+        report.push(trolley);
+        selectors.push(`[data-trolley="${trolley}"]`);
+      }
+      if (result.preempted_task) report.push(`搶占任務 #${result.preempted_task}`);
+      if (result.reassignments) report.push(`改派 ${result.reassignments} 次`);
+      if (result.response_ms >= 0) report.push(`反應 ${(result.response_ms / 1000).toFixed(1)} 秒`);
+      if (result.effective_priority) report.push(`Priority ${result.effective_priority}・等待 ${Math.floor(result.wait_ms / 1000)} 秒`);
+      if (stage === 8 && state.resource_load) report.push(`Load Score ${state.resource_load.score.toFixed(1)}%・${state.resource_load.state}`);
+      $("#presentation-result").textContent = report.join(" · ") || "目前條件就緒";
+      const focus = $("#presentation-case");
+      focus.hidden = !state.patients.some(p => p.id === result.patient_id && p.status !== "discharged");
+      focus.dataset.selectCase = result.patient_code || "";
+    }
+    for (const node of marked) node.classList.remove("scenario-highlight");
+    marked = selectors.flatMap(selector => $$(selector));
+    for (const node of marked) node.classList.add("scenario-highlight");
 
-    const watching = state.presentation?.cases ?? [];
-    $("#presentation-focus").textContent = stage ? stages[stage - 1][1] : "";
-    $("#presentation-cases").textContent = watching.length ? `觀察病患 ${watching.map(p => p.code).join("、")}` : "";
     const patients = state.patients.filter(p => ["bed", "recovery"].includes(p.status));
-    const hint = stage === 4 && state.beds.filter(b => b.patient_id).length >= state.capacity.beds
-      ? "目前留觀床全滿。請繼續運行並等待符合條件的病患出院。"
-      : stage === 5 && !running && state.staff.some(p => p.kind === "nurse" && p.status === "available")
-      ? "目前仍有空閒護理師，緊急任務可能直接派工。可先觀察護理工作占用再觸發求助。"
-      : stage === 7 && !patients.length ? "目前沒有可複診的留觀病患。請繼續運行至床旁入住，或回第 4 階段查看轉送。"
-      : "";
-    $("#presentation-hint").textContent = hint;
-    incidents.hidden = !authorized || ![5, 7, 8].includes(stage);
+    incidents.hidden = !authorized || !configured || ![4, 5, 7, 8].includes(stage);
     $("#presentation-observation").hidden = stage !== 7;
     const optionsKey = patients.map(p => p.id).join(",");
     if (optionsKey !== patientOptions) {
@@ -144,10 +192,8 @@ export function createPresentation(refresh) {
     }
     for (const button of $$("button", incidents)) {
       button.hidden = Number(button.dataset.stage) !== stage;
-      button.disabled = pending || (stage === 7 && !patients.length);
+      button.disabled = stage === 7 && !patients.length;
     }
-    registration.hidden = stage !== 10;
-    if (stage === 10) showRegistration();
 
     if (state.reaper_revealed && state.reaper_monitor) {
       if (!monitor) {

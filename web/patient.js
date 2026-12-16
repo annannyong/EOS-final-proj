@@ -43,7 +43,9 @@ function render(state) {
   const timing = patient?.timing;
   const queueName = { general: "一般候診", er: "急救等待", or: "手術等待" };
   const liveTask = task && task.status !== "done";
-  const status = patient?.emergency_state ? patientStatus[patient.emergency_state] :
+  const status = patient?.ambulance && !patient.ambulance_triaged ?
+    (patient.status === "triaging" ? "救護車入口檢傷中" : "救護車入口等候接駁") :
+    patient?.emergency_state ? patientStatus[patient.emergency_state] :
     patient?.status === "bed_reserved" && transport?.status === "en_route" ? "護理師前往中" :
       patient?.status === "triaging" && patient.destination ? "已叫號・前往檢傷" : patientStatus[patient?.status];
   const markup = patient ? `
@@ -79,7 +81,7 @@ function render(state) {
         `<p class="muted">已叫號，請前往 ${locationName(patient.destination)}。</p>` : ""}
       ${patient.waiting_for_stretcher ? `<p class="muted">${stretcherWait[patient.waiting_for_stretcher]}</p>` : ""}
       ${patient.trolley ? `<p class="muted">目前使用 ${patient.trolley} 推床。</p>` : ""}
-      ${patient.status === "triage" ? '<p class="muted">請在候診區等候檢傷叫號。</p>' : ""}
+      ${patient.status === "triage" && !patient.ambulance ? '<p class="muted">請在候診區等候檢傷叫號。</p>' : ""}
       ${patient.status === "waiting" ? '<p class="muted">請留意診間叫號。</p>' : ""}
       ${patient.status === "wait_bed" ? '<p class="muted">請在目前位置等候床位。</p>' : ""}
       ${patient.status === "bed_reserved" ? `<p class="call">床位已預留${transport?.waiting_for_trolley

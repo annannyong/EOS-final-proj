@@ -1,8 +1,11 @@
+#define _POSIX_C_SOURCE 200809L
 #include "core.h"
+#include "buzzer.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static struct key_event events[80];
 static int count;
@@ -72,13 +75,13 @@ static void check_presentation(void)
     char instance[64], command[LINE_SIZE];
     core_request("STATE");
     assert(sscanf(reply, "{\"instance\":\"%63[0-9-]", instance) == 1);
-    snprintf(command, sizeof(command), "PRESENTATION\treset\t0\t0\t0\t42\tnone\t%s", instance);
+    snprintf(command, sizeof(command), "PRESENTATION\treset_all\t0\t0\t0\t42\tnone\t%s", instance);
     core_request(command);
     struct keypad_filter filter = {.debounce_ms = 30, .repeat_delay_ms = 300, .repeat_ms = 100};
     gpio_press_one(&filter, 10);
     core_request("STATE");
     assert(strstr(reply, "\"reaper_revealed\":false"));
-    snprintf(command, sizeof(command), "PRESENTATION\tprepare\t1\t1\t9\t42\tnone\t%s", instance);
+    snprintf(command, sizeof(command), "PRESENTATION\tselect\t1\t1\t9\t42\tnone\t%s", instance);
     core_request(command);
     core_request("STATE");
     assert(strstr(reply, "\"reaper_revealed\":false"));
@@ -92,6 +95,15 @@ int main(int argc, char **argv)
     bool demo = argc == 1 || strcmp(argv[1], "disabled");
     core_start(30, 6, demo, 5000, 800);
     submit_keypad_status(KEYPAD_POLL);
+    buzzer_start();
+    if (argc > 1 && !strcmp(argv[1], "bell")) {
+        submit_event(BELL, NULL, NULL);
+        const struct timespec worker_time = {.tv_nsec = 60000000};
+        nanosleep(&worker_time, NULL);
+        core_request("STATE");
+        puts(reply);
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "presentation")) {
         check_presentation();
         core_request("STATE");

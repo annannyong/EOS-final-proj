@@ -23,6 +23,7 @@ export const taskWait = {
   safe_transfer: "原護理師隨車照護，等待安全交接",
   triage_arrival: "等待病患抵達檢傷站",
   assessment: "等待緊急評估完成",
+  ambulance_bay: "等待臥床候診位",
   safety_parking: "護理師正在安全暫放空推床",
   rescue: "原任務暫停，等待緊急任務完成",
   transfer: "等待轉送或資源交接",
@@ -55,7 +56,7 @@ export const careEvent = {
 };
 export const urgentKind = kind => kind === "aid" || kind === "site";
 export const transportPhase = {
-  fetch_cart: "前往取床", to_patient: "推空床接人", awaiting_pickup: "等待確認接人",
+  ambulance_triage: "救護車入口檢傷", fetch_cart: "前往取床", to_patient: "推空床接人", awaiting_pickup: "等待確認接人",
   to_bed: "推床移動中", awaiting_delivery: "床旁等待送達確認", returning: "歸還空床"
 };
 export const roleName = (role) => role.startsWith("N") ? "護理師" :
@@ -90,12 +91,12 @@ export function notice(message = "", error = false) {
   element.classList.toggle("error", error);
 }
 
-export function stream(view, onUpdate, getRole = () => "", onTransport = () => {}) {
+export function stream(view, onUpdate, getRole = () => "", onTransport = () => {}, developer = false) {
   let socket;
   let reconnect;
   let generation = 0;
   let latest;
-  const query = () => `?role=${encodeURIComponent(getRole())}`;
+  const query = () => `?role=${encodeURIComponent(getRole())}${developer ? "&developer=1" : ""}`;
 
   function consume(state) {
     if (state.online && latest?.online && latest.instance === state.instance &&
