@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0d1826">
   <title>病患掛號｜ER Command</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
   <script type="module" src="/assets/patient.js"></script>
 </head>
 <body data-view="patient">
@@ -16,7 +17,14 @@
   <main class="mobile">
     <div class="page-heading"><h1>病患掛號</h1><p>查看候診進度、診間叫號與求助狀態。</p></div>
     <p id="notice" class="notice" role="status" hidden></p>
+    <section id="avatar" hidden>
+      <div id="personal-floor" class="dashboard" aria-label="我的即時位置"></div>
+      <div id="attributes"></div>
+    </section>
     <div id="content" aria-live="polite"><section class="panel">正在同步案件…</section></div>
+    <section id="journal" class="panel stack" hidden></section>
+    <section id="inbox" class="panel stack" hidden></section>
+    <nav id="tabs" aria-label="個人選單" hidden></nav>
   </main>
 </body>
 </html>

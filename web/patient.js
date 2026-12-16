@@ -1,6 +1,9 @@
+import { chart } from "./mobile.js";
+import { createCalls } from "./shared.js";
 import { stretcherWait, taskWait, $, careEvent, conditionStatus, doctorDuty, escapeHtml, locationName, notice, patientStatus, pill, request,
   stream, taskStatus } from "./shared.js";
 
+const calls = createCalls();
 const content = $("#content");
 let lastMarkup = "";
 let busy = false;
@@ -26,13 +29,15 @@ function rescueMarkup(task) {
   const step = ["queued", "assigned", "en_route", "arrived", "done"].indexOf(task.status);
   const steps = [["已通報", [0, 1]], ["已有人接單", [2]], ["醫護已抵達", [3]], ["已完成", [4]]];
   return `<details class="panel aid" id="help-progress"><summary>查看求助進度</summary>
-    <p><strong>${titles[task.status]}</strong>｜${locationName(task.location)}</p>
+    <p>RPi 已收件 #${task.id} · ${task.nurse || "待派工"}</p><p><strong>${titles[task.status] || taskStatus[task.status]}</strong>｜${locationName(task.location)}</p>
     ${task.wait_reason && taskWait[task.wait_reason] ? `<p>${taskWait[task.wait_reason]}</p>` : ""}
     <ol class="task-steps">${steps.map(([label, indexes]) =>
       `<li class="${indexes.includes(step) ? "current" : ""}">${label}</li>`).join("")}</ol></details>`;
 }
 
 function render(state) {
+  chart(state);
+  if (state.patient) calls(state, [state.patient]);
   if (!state.online) {
     if (!$(".case-id", content))
       content.innerHTML = '<section class="panel">等待 RPi 同步。掛號及求助需由 RPi 確認。</section>';
@@ -50,6 +55,7 @@ function render(state) {
       patient?.status === "triaging" && patient.destination ? "已叫號・前往檢傷" : patientStatus[patient?.status];
   const markup = patient ? `
     <section class="panel stack">
+      ${patient.status === "discharged" ? "<p>已離院 · 請到「病歷」查看結算</p>" : ""}
       <div class="case-heading"><div><p class="muted">病患編號</p><p class="case-id">${patient.code}</p></div>${pill(status)}${["wait_bed", "wait_recovery"].includes(patient.status) ?
         pill("等留觀床", "warn") : patient.waiting_for_stretcher === "trolley" ? pill("等推床", "warn") : ""}</div>
       <dl class="case-details">
@@ -97,6 +103,8 @@ function render(state) {
         `<li>${careEvent[entry.event]}・${entry.actor || "—"}・${locationName(entry.location)}</li>`).join("")}</ol></details>` : ""}` :
     `<section class="panel"><h2>新增掛號</h2>
       <form id="registration" class="stack">
+        <small>僅限虛構資料，請勿填寫真實姓名或病歷。</small>
+        <label>角色暱稱（選填）<input name="display_id" maxlength="16" placeholder="留空使用系統編號"></label>
         <label>症狀描述<textarea name="symptoms" maxlength="120" required placeholder="例如：頭暈、胸悶"></textarea></label>
         <label>候診位置<select name="location" required><option value="">請選擇位置</option><option value="A">候診區 A</option></select></label>
         <button>確認掛號</button>
@@ -113,6 +121,7 @@ function render(state) {
     content.innerHTML = markup;
     const replacement = $("#registration");
     if (replacement && values) {
+      replacement.elements.display_id.value = values.get("display_id");
       replacement.elements.symptoms.value = values.get("symptoms");
       replacement.elements.location.value = values.get("location");
     }

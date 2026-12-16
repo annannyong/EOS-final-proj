@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+import unicodedata
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from functools import lru_cache
@@ -140,7 +141,16 @@ class Login(BaseModel):
     password: str = Field(max_length=200)
 
 
+def display_name(value):
+    value = unicodedata.normalize("NFKC", value).strip()
+    if len(value) > 16 or len(value.encode()) > 63 or any(
+            not (char.isalnum() or char in " _-·") for char in value):
+        raise HTTPException(422, "暱稱限 16 字，可用中英文、數字、空格、底線、連字號或間隔號。")
+    return value
+
+
 class Registration(BaseModel):
+    display_id: str = Field(default="", max_length=16)
     symptoms: str = Field(min_length=1, max_length=120)
     location: Literal["A"]
 
@@ -278,6 +288,21 @@ def owned_patient(state, session):
     return None
 
 
+def personal_map(state, patients, tasks, role=None):
+    # Share the renderer, never another patient's record or unrelated tasks.
+    staff = {role, *(t["nurse"] for t in tasks)}
+    ids = {p["id"] for p in patients}
+    return {"online": True, "scene": state["scene"], "clock_ms": state["clock_ms"],
+            "walk_ms": state["walk_ms"], "corridor_bays": state["corridor_bays"],
+            "simulation": {k: state["simulation"][k] for k in ("running", "speed", "clock_ms")},
+            "patients": [public_patient(p) for p in patients],
+            "staff": [{k: v for k, v in member.items() if k not in ("owner", "review", "control_owner")}
+                      for member in state["staff"] if member["id"] in staff],
+            "tasks": tasks,
+            "trolleys": [c for c in state["trolleys"] if c["patient_id"] in ids or
+                         any(c["task_id"] == t["id"] for t in tasks)]}
+
+
 def project(state, view, session, role=None, developer=False):
     meta = {"online": state is not None, "demo": DEMO}
     if view in {"staff", "dashboard"}:
@@ -302,6 +327,9 @@ def project(state, view, session, role=None, developer=False):
         position = next(({**entry, "kind": kind} for kind, entries in queues.items() for entry in entries
                          if patient and entry["patient_id"] == patient["id"]), None)
         return {**meta, "patient": public_patient(patient, True) if patient else None,
+                "aging_interval": state["simulation"]["aging_interval"],
+                "map": personal_map(state, [patient], [t for t in cases if t["status"] not in
+                                      {"done", "returning"}]) if patient else None,
                 "task": task, "nursing": nursing, "transport": transport, "queue": position}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
@@ -349,6 +377,7 @@ def project(state, view, session, role=None, developer=False):
     site = next((task for task in tasks
                  if task["kind"] == "site" and task["status"] == "arrived" and not task["patient_id"]), None)
     return {
+        "map": personal_map(state, [p for p in state["patients"] if p["id"] in cases], tasks, role),
         **meta, "role": role, "tasks": tasks, "room": room, "doctor": doctor, "can_triage": can_triage,
         "primary_cases": [public_patient(p, True) for p in [*state["patients"], *state["care_archive"]]
                           if doctor and p["primary_doctor_id"] == role],
@@ -366,6 +395,14 @@ def project(state, view, session, role=None, developer=False):
 @app.get("/", include_in_schema=False)
 async def index():
     return RedirectResponse("/dashboard")
+
+
+@app.get("/api/floor-plan", include_in_schema=False)
+def floor_plan():
+    page = (WEB / "dashboard.html").read_text(encoding="utf-8")
+    start = page.index('<div id="floor"')
+    end = page.index("</div>", page.index("</div>", page.index('<div id="people"', start)) + 6)
+    return Response(page[start:end+6], media_type="text/html")
 
 
 @app.get("/patient", include_in_schema=False)
@@ -436,7 +473,7 @@ async def register(body: Registration, request: Request):
     state = await core("STATE")
     if owned_patient(state, request.session):
         raise HTTPException(409, "目前已有掛號案件。")
-    return public_patient(await core("REGISTER", owner, body.location, symptoms), True)
+    return public_patient(await core("REGISTER", owner, body.location, symptoms, display_name(body.display_id)), True)
 
 
 @app.post("/api/patient/help")

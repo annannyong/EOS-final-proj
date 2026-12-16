@@ -1,5 +1,5 @@
 import {
-  $, $$, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
+  $, $$, createCalls, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
   surgeryUrgency, taskStatus, taskWait,
   transportPhase, urgentKind, stretcherWait,
 } from "./shared.js";
@@ -10,6 +10,7 @@ import { createPresentation, renderResourceLoad } from "./presentation.js";
 
 import { createCaseView } from "./case-view.js";
 
+const calls = createCalls();
 const floor = createFloor();
 const caseView = createCaseView(floor);
 const devMode = new URLSearchParams(location.search).get("developer") === "1";
@@ -544,6 +545,7 @@ function render(state) {
   caseView.update(state);
   presentation.update(state);
   views(state);
+  calls(state, state.patients);
 }
 
 const feed = stream("dashboard", render, undefined, transport => {

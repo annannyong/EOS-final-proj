@@ -1,7 +1,7 @@
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 export const locationName = (code) => /^W\d{2}$/.test(code) ? `臥床候診 ${code}` : /^CP\d{2}$/.test(code) ? `走廊暫放 ${code}` : ({
-  A: "候診區 A", R1: "診療室 1", R2: "診療室 2", R3: "診療室 3",
+  AMB: "救護車入口", A: "候診區 A", R1: "診療室 1", R2: "診療室 2", R3: "診療室 3",
   ER: "急救室", OR: "手術室", ER01: "急救床 ER01", ER02: "急救床 ER02", OR01: "手術室 OR01",
   TR01: "檢傷站 TR01", TR02: "檢傷站 TR02", NS: "護理站", TRIAGE: "檢傷區", PARK: "推床停放區", SUP: "醫師待命區", ENTRY: "急診掛號入口"
 })[code] || code || "—";
@@ -158,3 +158,65 @@ export function stream(view, onUpdate, getRole = () => "", onTransport = () => {
 export const surgeryUrgency = { 1: "立即", 2: "緊急", 3: "可等候" };
 
 export const stretcherWait = { trolley: "等待空推床", bay: "等待臥床候診位", staff: "等待轉送護理師" };
+
+// The Core issues a per-visit sequence for both walking and trolley calls.
+export function createCalls() {
+  const sound = document.createElement("button");
+  sound.textContent = "啟用叫號聲";
+  sound.className = "secondary sound";
+  const text = document.createElement("output");
+  text.className = "call-toast";
+  text.hidden = true;
+  text.setAttribute("aria-live", "polite");
+  $(".top").append(sound);
+  document.body.append(text);
+  let context, timer;
+  sound.onclick = async () => {
+    try {
+      context ??= new AudioContext();
+      if (context.state === "running" && sound.getAttribute("aria-pressed") === "true") {
+        await context.suspend();
+        sound.textContent = "啟用叫號聲";
+        sound.setAttribute("aria-pressed", "false");
+      } else {
+        await context.resume();
+        sound.textContent = "關閉叫號聲";
+        sound.setAttribute("aria-pressed", "true");
+      }
+    } catch { sound.textContent = "文字叫號"; }
+  };
+  const seen = new Set();
+  return (state, people) => {
+    const messages = [];
+    for (const p of people) {
+      if (!p.call_sequence || !p.called_room) continue;
+      const key = `er-call-${document.body.dataset.view}-${state.instance}-${p.id}-${p.call_sequence}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        if (sessionStorage.getItem(key)) continue;
+        sessionStorage.setItem(key, "1");
+      } catch { /* In-memory deduplication still works. */ }
+      if (["called", "moving_room", "room_reserved"].includes(p.status))
+        messages.push(`${p.display_id} ${p.code}，叫號 · ${locationName(p.called_room)}`);
+    }
+    if (!messages.length) return;
+    text.textContent = messages.join(" ／ ");
+    text.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => { text.hidden = true; }, 6500);
+    if (context?.state !== "running") return;
+    const tone = context.createOscillator(), volume = context.createGain();
+    tone.frequency.value = 660;
+    tone.connect(volume).connect(context.destination);
+    volume.gain.setValueAtTime(.12, context.currentTime);
+    volume.gain.exponentialRampToValueAtTime(.001, context.currentTime + .35);
+    tone.start();
+    tone.stop(context.currentTime + .4);
+    if ("speechSynthesis" in window) {
+      const speech = new SpeechSynthesisUtterance(text.textContent);
+      speech.lang = "zh-TW";
+      window.speechSynthesis.speak(speech);
+    }
+  };
+}

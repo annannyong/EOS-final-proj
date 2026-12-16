@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0d1826">
   <title>醫護工作台｜ER Command</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
   <script type="module" src="/assets/staff.js"></script>
 </head>
 <body data-view="staff">
@@ -17,7 +18,14 @@
     <div class="page-heading"><h1>醫護工作台</h1><p>管理檢傷、急診任務與診間進度。</p></div>
     <p id="notice" class="notice" role="status" hidden></p>
     <div id="identity"></div>
+    <section id="avatar" hidden>
+      <div id="personal-floor" class="dashboard" aria-label="我的即時位置"></div>
+      <div id="attributes"></div>
+    </section>
     <div id="content"><section class="panel">正在同步工作台…</section></div>
+    <section id="journal" class="panel stack" hidden></section>
+    <section id="inbox" class="panel stack" hidden></section>
+    <nav id="tabs" aria-label="個人選單" hidden></nav>
   </main>
 </body>
 </html>

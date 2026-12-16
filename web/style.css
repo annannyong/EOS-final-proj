@@ -94,3 +94,31 @@ details > p, details > .stack { margin-top: 12px; }
   .top nav { order: 3; width: 100%; margin: 0; }
   .top nav + .connection { margin-left: auto; }
 }
+
+.sound { min-height: 32px; padding: 4px 9px; font-size: .8rem; }
+.call-toast { position: fixed; z-index: 100; top: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; padding: 12px 20px; background: #184943; border: 1px solid var(--teal); border-radius: 12px; pointer-events: none; }
+.mobile { padding-bottom: 100px; overflow-wrap: anywhere; }
+.mobile .stack { grid-template-columns: minmax(0,1fr); }
+.mobile .stack > *, .mobile .stack label { min-width: 0; }
+body:not([data-view=dashboard]) .top { flex-wrap: wrap; }
+#tabs { position: fixed; z-index: 15; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: #102133f7; padding: 8px max(8px, (100vw - 680px)/2) calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+#tabs button { font-size: .87rem; color: var(--muted); background: none; padding: 6px; }
+#tabs [aria-pressed=true] { color: var(--teal); background: #183b41; }
+#personal-floor { padding: 0; margin: 0 0 10px; }
+#personal-floor .map-scroll { margin: 0; height: 255px; overflow: hidden; }
+#personal-floor .floor { height: 255px; min-width: 440px; }
+#personal-floor .room { padding: 3px; }
+#personal-floor .room h3, #personal-floor .map-slot { font-size: 9px; }
+#personal-floor .self-check-in, #personal-floor .entry-label { display: none; }
+#personal-floor .actor, #personal-floor .trolley { pointer-events: none; }
+#personal-floor .map-slot { display: inline-block; margin: 1px; color: #94b5c5; }
+.feelings { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.feelings meter { width: 100%; height: 13px; }
+.mobile:has(#tabs:not([hidden])) .page-heading { display: none; }
+.mobile:has(#tabs:not([hidden])) { padding-top: 15px; }
+@media (max-width: 600px) {
+  body:not([data-view=dashboard]) .top { padding: 10px; gap: 8px; }
+  body:not([data-view=dashboard]) .brand small { display: none; }
+  .mobile { padding-inline: 10px; }
+  .mobile .panel { padding: 15px; }
+}
