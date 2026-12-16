@@ -249,7 +249,7 @@ export function createFloor() {
     }
     const points = [...approach, ...waypoints(motion)];
     const elapsed = clock(time, motion.simulated) - motion.at;
-    const progress = reduceMotion() ? 1 : elapsed / duration;
+    const progress = reduceMotion() || !duration ? 1 : elapsed / duration;
     return { ...sample(points, ratio, progress),
       moving: progress >= 0 && progress < 1 && points.length > 1 && (!motion.simulated || state.simulation.running),
       finished: progress >= 1 };
@@ -359,7 +359,7 @@ export function createFloor() {
   }
 
   function timedPath(points, elapsed, paused = false, duration = state.walk_ms) {
-    const progress = reduceMotion() ? 1 : elapsed / duration;
+    const progress = reduceMotion() || !duration ? 1 : elapsed / duration;
     return { ...sample(points, ratio, progress), moving: progress >= 0 && progress < 1 && !paused,
       finished: progress >= 1 };
   }

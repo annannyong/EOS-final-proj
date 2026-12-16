@@ -221,3 +221,93 @@ class FinalDemoTest(unittest.TestCase):
                 p["id"] == waiting["id"] and p["status"] == "resuscitating" for p in s["patients"]))
             self.assertTrue(any(p["id"] == waiting["id"] and p["status"] == "resuscitating" for p in next_case["patients"]))
             self.check_resources(dashboard(client))
+
+    def test_return_parking_rescue_and_recovery(self):
+        with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            for delay in (0, 2, 3):
+                with self.subTest(delay=delay):
+                    act(client, "prepare", 4, confirm=True)
+                    ready = dashboard(client)
+                    self.assertTrue(ready["presentation"]["ready"])
+                    self.check_resources(ready)
+                    self.assertFalse(any(n["status"] == "available" for n in ready["staff"] if n["kind"] == "nurse"))
+                    self.assertTrue(any(p["location"] == "A" and p["status"] == "waiting" for p in ready["patients"]))
+                    old = next(t for t in ready["tasks"] if t["status"] == "returning")
+                    act(client, "run")
+                    if delay:
+                        advance(client, delay)
+                    if delay == 2:
+                        phone, _ = register(client)
+                        aid = phone.http("/api/patient/help", {})
+                    else:
+                        act(client, "incident", event="bell")
+                        aid = next(t for t in dashboard(client)["tasks"] if t["kind"] == "site")
+                    self.assertEqual(aid["preempted_task"], old["id"])
+                    state = client.core("STATE")
+                    stages = []
+                    for _ in range(180):
+                        tasks = {t["id"]: t for t in state["tasks"]}
+                        original, emergency = tasks[old["id"]], tasks[aid["id"]]
+                        status = original["status"]
+                        if not stages or stages[-1] != status:
+                            stages.append(status)
+                        cart = next(c for c in state["trolleys"] if c["id"] == old["trolley"])
+                        self.check_resources(dict(tasks=[t for t in tasks.values() if t["status"] != "done"]))
+                        if status == "done":
+                            self.assertNotEqual(cart["task_id"], old["id"])
+                            break
+                        self.assertEqual(cart["task_id"], old["id"])
+                        if status == "parking_cart":
+                            self.assertEqual(original["nurse"], old["nurse"])
+                            self.assertEqual(original["suspended_from"], "returning")
+                            bay = next(b for b in state["corridor_bays"] if b["location"] == original["park_destination"])
+                            self.assertEqual(original["parking_path"][-1], bay["point"])
+                        if status == "suspended":
+                            self.assertEqual(cart["location"], bay["location"])
+                            self.assertEqual(original["interrupted_by"], emergency["id"])
+                            self.assertEqual(emergency["nurse"], old["nurse"])
+                        if status == "resuming":
+                            self.assertEqual(emergency["status"], "done")
+                            self.assertEqual(original["cart_origin"], bay["location"])
+                        state = client.core("EXPERIMENT", "step", 1)
+                    self.assertEqual(stages, ["parking_cart", "suspended", "resuming", "en_route", "returning", "done"])
+                    self.assertGreater(state["simulation"]["spawned"], ready["simulation"]["spawned"])
+
+    def test_direct_ambulance_transfer_and_manual_handoff(self):
+        with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            for manual in (False, True):
+                act(client, "prepare", 5, confirm=True)
+                act(client, "run")
+                key(client, "B")
+                state = advance(client, 45, lambda s: any(t.get("phase") == "ambulance_triage" for t in s["tasks"]))
+                reception = next(t for t in state["tasks"] if t.get("phase") == "ambulance_triage")
+
+                def action(task, step):
+                    return client.http(f"/api/staff/task/{task['id']}", dict(instance=state["instance"],
+                                       role=task["nurse"], lease=task["lease"], action=step, level=1))
+
+                if manual:
+                    action(reception, "takeover")
+                    advance(client, 2)
+                    action(reception, "complete")
+                else:
+                    advance(client, 2)
+                state = dashboard(client)
+                self.check_resources(state)
+                transfer = next(t for t in state["tasks"] if t["patient_id"] == reception["patient_id"]
+                                and t["kind"] == "transport")
+                self.assertEqual(transfer["nurse"], reception["nurse"])
+                self.assertEqual(transfer["trolley"], reception["trolley"])
+                self.assertTrue(transfer["reuse_trolley"])
+                crew = next(n for n in state["staff"] if n["id"] == reception["nurse"])
+                self.assertIsNone(crew["return_movement"])
+                if manual:
+                    self.assertEqual(crew["location"], "AMB")
+                    self.assertEqual(transfer["status"], "assigned")
+                    transfer = action(transfer, "accept")
+                    self.assertTrue(transfer["pickup_ready"])
+                    transfer = action(transfer, "pickup")
+                self.assertEqual(transfer["status"], "picked_up")
+                self.assertFalse(transfer["from_return"])
+                self.assertEqual(transfer["origin"], "AMB")
+                self.assertEqual(transfer["empty_leg_ms"], 0)
