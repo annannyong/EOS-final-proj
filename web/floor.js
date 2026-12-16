@@ -152,6 +152,11 @@ export function createFloor() {
   const motionMode = () => motionChoice ?? (state?.demo ? "full" : "system");
   const reduceMotion = () => motionMode() === "reduced" || (motionMode() === "system" && systemMotion.matches);
   const people = $("#people");
+  const lines = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  lines.setAttribute("viewBox", "0 0 100 100");
+  lines.setAttribute("preserveAspectRatio", "none");
+  lines.setAttribute("class", "route-lines");
+  floor.insertBefore(lines, people);
   const viewport = floor.parentElement;
   let selection = "";
   let related = new Set();
@@ -250,7 +255,7 @@ export function createFloor() {
     const points = [...approach, ...waypoints(motion)];
     const elapsed = clock(time, motion.simulated) - motion.at;
     const progress = reduceMotion() || !duration ? 1 : elapsed / duration;
-    return { ...sample(points, ratio, progress),
+    return { path: progress < 1 ? points : null, ...sample(points, ratio, progress),
       moving: progress >= 0 && progress < 1 && points.length > 1 && (!motion.simulated || state.simulation.running),
       finished: progress >= 1 };
   }
@@ -360,7 +365,7 @@ export function createFloor() {
 
   function timedPath(points, elapsed, paused = false, duration = state.walk_ms) {
     const progress = reduceMotion() || !duration ? 1 : elapsed / duration;
-    return { ...sample(points, ratio, progress), moving: progress >= 0 && progress < 1 && !paused,
+    return { path: progress < 1 ? points : null, ...sample(points, ratio, progress), moving: progress >= 0 && progress < 1 && !paused,
       finished: progress >= 1 };
   }
 
@@ -493,6 +498,17 @@ export function createFloor() {
       }
     }
     actor.moving = Boolean(pose.moving);
+    const path = (selection === actor.id || related.has(actor.id) || actor.element.classList.contains("tracked")) && pose.path;
+    if (path && !element.hidden) {
+      if (!actor.line) {
+        actor.line = document.createElementNS(lines.namespaceURI, "polyline");
+        lines.append(actor.line);
+      }
+      actor.line.setAttribute("points", path.join(" "));
+    } else if (actor.line) {
+      actor.line.remove();
+      actor.line = null;
+    }
   }
 
   function drawReaper(time) {
@@ -680,6 +696,7 @@ export function createFloor() {
     }
     for (const [id, actor] of actors) {
       if (actor.type === "patient" && !visible.has(id)) {
+        actor.line?.remove();
         actor.element.remove();
         actors.delete(id);
       }

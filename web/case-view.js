@@ -1,7 +1,7 @@
 import { $, $$, doctorDuty, escapeHtml, kindName, locationName, patientStatus, stretcherWait, taskStatus, taskWait } from "./shared.js";
 
 const personPattern = /\b[PSND]\d{2,}\b/g;
-const priorities = { scenario: 3, ambulance: 3, rescue: 3, preempt: 3, care: 2, handoff: 1,
+const priorities = { claim: 3, call: 3, aging: 3, protection: 3, release: 1, timeout: 3, congestion: 3, scenario: 3, ambulance: 3, rescue: 3, preempt: 3, care: 2, handoff: 1,
   reservation: 2, resume: 2, controller: 2, resource: 1 };
 const resourceLabels = { reserved: "已預留", occupied: "已占用", resuscitating: "急救中",
   surgery: "手術中", emergency: "緊急占用", occupied_waiting: "候診占用",
@@ -105,7 +105,7 @@ export function createCaseView(floor) {
       return `<li>#${item.id} ${kindName[item.kind]} · ${taskStatus[item.status]} · ${elapsed.toFixed(0)} 秒
         ${nurse} ${interruption}</li>`;
     }).join("");
-    const markup = `<p><strong>${person}</strong> · ${escapeHtml(stage)} · 位置 ${escapeHtml(location ? locationName(location) : "平面圖")}${point}
+    const markup = `<p><strong>${person} ${escapeHtml(selected.display_id)}</strong> ${selected.mode || ""} · ${escapeHtml(stage)} · 位置 ${escapeHtml(location ? locationName(location) : "平面圖")}${point}
       ${destination ? ` → ${escapeHtml(locationName(destination))}` : ""}
       ${waiting ? ` · ${escapeHtml(waiting)}` : ""}</p>
       <div class="case-links">${links([...related].filter(id => id !== person && people.has(id)))}</div>
@@ -144,7 +144,13 @@ export function createCaseView(floor) {
 
   form.addEventListener("submit", event => {
     event.preventDefault();
-    select(form.elements.person.value.trim().toUpperCase());
+    const query = form.elements.person.value.trim().toUpperCase();
+    const matches = [...people].filter(([, p]) => p.display_id?.toUpperCase() === query || String(p.id) === query);
+    if (!people.has(query) && matches.length > 1) {
+      status.textContent = "同名角色，請選擇編號 " + matches.map(([id]) => id).join("、");
+      return;
+    }
+    select(people.has(query) ? query : matches[0]?.[0] || query);
   });
   camera.addEventListener("change", draw);
   $("#case-clear").addEventListener("click", () => clear());
@@ -180,9 +186,9 @@ export function createCaseView(floor) {
     people = new Map([...state.patients.filter(p => p.status !== "discharged").map(p => [p.code, p]),
       ...state.staff.filter(member => member.status !== "disabled").map(member => [member.id, member])]);
     if (state.controller?.visible) people.set("死神", state.controller);
-    const key = [...people.keys()].join(",");
+    const key = JSON.stringify([...people].map(([id, p]) => [id, p.display_id]));
     if (key !== peopleKey) {
-      $("#case-people").innerHTML = [...people.keys()].map(id => `<option value="${id}"></option>`).join("");
+      $("#case-people").innerHTML = [...people.keys()].map(id => `<option value="${id}">${escapeHtml(people.get(id).display_id)}</option>`).join("");
       peopleKey = key;
     }
     const identity = `${state.instance}:${state.scene}`;
@@ -255,5 +261,5 @@ export function createCaseView(floor) {
     draw();
   }
 
-  return { update, focus: id => select(id) };
+  return { update, focus: id => select(id), follow(id) { select(id); camera.value = "follow"; draw(); }, clear };
 }

@@ -305,7 +305,7 @@ def project(state, view, session, role=None, developer=False):
                 "task": task, "nursing": nursing, "transport": transport, "queue": position}
     if view == "dashboard":
         fields = ("rooms", "beds", "trolleys", "resources", "staff", "events", "clock_ms", "walk_ms",
-                  "simulation", "attendance", "statistics", "capacity", "emergencies",
+                  "simulation", "attendance", "statistics", "capacity", "emergencies", "event_queue", "ack_timeout", "nurse_metrics",
                   "triage_stations", "waiting_bays", "corridor_bays", "observation_queue", "performance", "care_settings", "care_statistics")
         tasks = active_tasks(state)
         finished = sorted((task for task in state["tasks"] if task["status"] == "done"),

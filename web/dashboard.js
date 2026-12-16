@@ -3,6 +3,7 @@ import {
   surgeryUrgency, taskStatus, taskWait,
   transportPhase, urgentKind, stretcherWait,
 } from "./shared.js";
+import { createViews } from "./views.js";
 import { createFloor } from "./floor.js";
 import { createController } from "./controller.js";
 import { createPresentation, renderResourceLoad } from "./presentation.js";
@@ -14,6 +15,7 @@ const caseView = createCaseView(floor);
 const devMode = new URLSearchParams(location.search).get("developer") === "1";
 const controller = createController(devMode);
 const presentation = createPresentation(() => feed.refresh(), caseView.focus);
+const views = createViews(caseView, performanceRows);
 const login = $("#simulation-login");
 const controls = $("#simulation-controls");
 const resourcesForm = $("#resource-controls");
@@ -525,6 +527,7 @@ function render(state) {
     floor.update(state);
     caseView.update(state);
     presentation.update(state);
+    views(state);
     return;
   }
   $("#metrics").setAttribute("aria-label", "急診概況");
@@ -540,12 +543,14 @@ function render(state) {
   renderTimeline(state);
   caseView.update(state);
   presentation.update(state);
+  views(state);
 }
 
 const feed = stream("dashboard", render, undefined, transport => {
   controller.setConnected(transport === "online");
   const labels = { connecting: "WebSocket 連線中", online: "WebSocket 已連線", offline: "WebSocket 重連中" };
   $("#transport").textContent = labels[transport];
+  $("#live-link").textContent = labels[transport];
   $("#transport").classList.toggle("warn", transport !== "online");
 }, devMode);
 

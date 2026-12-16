@@ -98,7 +98,9 @@ struct patient {
     int id;
     int number;
     char owner[OWNER_SIZE];
-    char symptoms[SYMPTOMS];
+    char symptoms[SYMPTOMS], display[OWNER_SIZE];
+    int initial_level, sos_count, aging_count, last_boost, call_sequence, called_room;
+    int64_t entered, departed;
     enum patient_status status;
     int location, destination, level, demo_after_visit, seat, trolley;
     bool needs_stretcher;
@@ -332,6 +334,7 @@ static int64_t now;
 static char instance[64];
 static uint64_t instance_start;
 static atomic_uint generation;
+static atomic_uint enqueued, processed;
 
 static unsigned audio_group(const struct patient *p)
 {
@@ -384,6 +387,7 @@ static int64_t monotonic_ms(void)
 
 static void enter_waiting(struct patient *p, enum waiting_kind kind)
 {
+    if (kind == GENERAL_WAIT) p->last_boost = 0;
     p->waits[kind] = (struct queue_wait){
         .since = queue_clock, .entered_at = now, .order = ++next_queue_order, .active = true
     };
@@ -557,7 +561,7 @@ static struct patient *new_patient(const char *owner, const char *symptoms, int 
         if (patients[i].id) continue;
         patients[i] = (struct patient){
             .id = ++next_case, .number = next_number++, .registered = now,
-            .resource_wait_since = queue_clock,
+            .resource_wait_since = queue_clock, .entered = queue_clock,
             .started = -1, .visit_finished = -1, .location = location, .destination = -1
         };
         if (location == WAIT_A) assign_seat(&patients[i]);
@@ -1272,6 +1276,22 @@ static int effective_priority(int level, int64_t elapsed)
     return boost >= level - 3 ? 3 : level - (int)boost;
 }
 
+static void track_aging(void)
+{
+    for (int i = 0; i < PATIENTS; ++i) {
+        struct patient *p = &patients[i];
+        if (!p->id || !p->waits[GENERAL_WAIT].active) continue;
+        int rank = effective_priority(p->level, queue_elapsed(&p->waits[GENERAL_WAIT]));
+        int boost = p->level - rank;
+        if (boost > p->last_boost) {
+            p->aging_count += boost - p->last_boost;
+            record_event("aging", "%c%02d Aging｜Priority %d → %d・檢傷 %d 級",
+                         case_prefix(p), p->number, p->level - p->last_boost, rank, p->level);
+        }
+        p->last_boost = boost;
+    }
+}
+
 static bool general_candidate(const struct patient *p)
 {
     return !p->needs_er && p->level >= 2;
@@ -1328,7 +1348,6 @@ static void call_patient(struct patient *p, int destination)
     p->destination = destination;
     p->due = sim.clock + walk_ms;
     move_patient(p, from, false, destination, true);
-    record("叫號 %c%02d｜請至%s", p->simulated ? 'S' : 'P', p->number, location_names[destination]);
 }
 
 static int *occupancy(int location)
@@ -1491,6 +1510,11 @@ static void call_next(void)
             } else {
                 call_patient(p, room);
                 *occupancy(room) = p->id;
+            }
+            if (kind == GENERAL_WAIT) {
+                ++p->call_sequence;
+                p->called_room = room;
+                record_event("call", "%c%02d 叫號｜%s", case_prefix(p), p->number, locations[room]);
             }
             if (kind == GENERAL_WAIT && presentation.formal && presentation.started &&
                 presentation.stage == 2 && !presentation.focus_patient) {
@@ -1742,6 +1766,7 @@ static void require_rescue(struct patient *p, bool automated)
 
 static void triage(struct patient *p, int level, bool bed, bool er, bool automated)
 {
+    if (!p->initial_level) p->initial_level = level;
     p->level = level;
     p->needs_bed = bed;
     p->needs_er = level == 1 || (level == 2 && er);
@@ -1927,6 +1952,7 @@ static void discharge(struct patient *p, int from)
 {
     care_record(p, "discharged", p->primary_doctor);
     p->status = DISCHARGED;
+    p->departed = queue_clock;
     rescue_step(p, RESOLVED);
     move_patient(p, from, false, EXIT, false);
     p->due = sim.clock + 30000 + walk_ms;
@@ -2760,7 +2786,7 @@ static void pickup_patient(struct task *task, struct patient *p, bool automated)
     p->movement = (struct movement){0};
     p->previous_count = 0;
     release_room(p);
-    record("N%02d 以 T%02d 接到 %c%02d｜前往 %s", task->nurse, task->trolley,
+    record_event("protection", "N%02d 以 T%02d 接到 %c%02d｜前往 %s", task->nurse, task->trolley,
            case_prefix(p), p->number, locations[task->bed]);
 }
 
@@ -2881,7 +2907,7 @@ static void finish_returns(void)
         task->progress = DONE;
         task->finished = now;
         released = true;
-        record("N%02d 已歸還 T%02d｜可派工", task->nurse, task->trolley);
+        record_event("release", "N%02d 已歸還 T%02d｜可派工", task->nurse, task->trolley);
     }
     if (released) settle();
 }
@@ -3581,6 +3607,13 @@ static void patient_json(struct output *out, const struct patient *p)
            p->level, p->needs_bed ? "true" : "false", total_general_wait(p) / 1000,
            p->surgery_urgency, p->bed_order);
     timing_json(out, p);
+    append(out, ",\"display_id\":");
+    json_string(out, p->display);
+    append(out, ",\"player\":%s,\"initial_level\":%d,\"sos_count\":%d,\"aging_count\":%d,"
+           "\"visit_ms\":%" PRId64 ",\"call_sequence\":%d,\"called_room\":\"%s\"",
+           phone_patient(p) ? "true" : "false", p->initial_level, p->sos_count, p->aging_count,
+           (p->status == DISCHARGED ? p->departed : queue_clock) - p->entered,
+           p->call_sequence, p->called_room ? locations[p->called_room] : "");
     append(out, ",\"owner\":");
     json_string(out, p->owner);
     const struct task *aid = active_aid(p->id);
@@ -4213,6 +4246,9 @@ static void snapshot(struct output *out)
            "\"clock_ms\":%" PRId64 ",\"walk_ms\":%d,\"simulation\":",
            instance, revision, scene, now, walk_ms);
     simulation_json(out);
+    unsigned completed = atomic_load(&processed);
+    append(out, ",\"event_queue\":{\"enqueued\":%u,\"processed\":%u},\"ack_timeout\":%d",
+           atomic_load(&enqueued), completed, ack_timeout);
     load_json(out);
     append(out, ",\"ambulance_arrivals\":[");
     const char *arrival_sep = "";
@@ -6063,6 +6099,7 @@ static const char *handle_key(struct key_event event, const char *owner)
 
 static void scheduler_tick(void)
 {
+    track_aging();
     check_timeouts();
     simulation_tick();
     observation_tick();
@@ -6135,15 +6172,16 @@ static const char *command(char *line, struct output *out)
         const char *error = handle_key((struct key_event){.key = args[1][0], .action = action, .source = source}, args[4]);
         if (error) return error;
         controller_json(out);
-    } else if (!strcmp(op, "REGISTER") && count == 4) {
+    } else if (!strcmp(op, "REGISTER") && (count == 4 || count == 5)) {
         int location = location_id(args[2]);
         if (!valid_owner(args[1]) || location != WAIT_A || !*args[3] ||
-            strlen(args[3]) >= SYMPTOMS) return "invalid";
+            strlen(args[3]) >= SYMPTOMS || (count == 5 && strlen(args[4]) >= OWNER_SIZE)) return "invalid";
         struct patient *p = patient_by_owner(args[1]);
         if (p && p->status == DISCHARGED) return "closed";
         if (!p) {
             p = new_patient(args[1], args[3], location);
             if (!p) return "capacity";
+            if (count == 5) snprintf(p->display, sizeof(p->display), "%s", args[4]);
             ++phone_registrations;
             if (sim.force_phone_help) {
                 p->force_er_on_help = true;
@@ -6166,7 +6204,10 @@ static const char *command(char *line, struct output *out)
             task = new_task(count == 4 ? NURSING_HELP : AID, p->location, p->id, MOBILE);
             if (!task) return "capacity";
             task->auto_managed = sim.configured && phone_patient(p);
-            if (task->kind == AID) buzzer_submit(BUZZER_SOS, task->id, BUZZER_LIVE);
+            if (task->kind == AID) {
+                ++p->sos_count;
+                buzzer_submit(BUZZER_SOS, task->id, BUZZER_LIVE);
+            }
             if (urgent(task->kind) && in_transport(p))
                 record_event("rescue", "%c%02d 轉送中保留 SOS #%d｜等待安全交接",
                              case_prefix(p), p->number, task->id);
@@ -6319,6 +6360,7 @@ static void enqueue(struct event *event)
     pthread_mutex_lock(&mutex);
     while (count == QUEUE_SIZE) pthread_cond_wait(&space, &mutex);
     queue[(head + count++) % QUEUE_SIZE] = event;
+    atomic_fetch_add(&enqueued, 1);
     pthread_cond_signal(&available);
     while (!event->done) pthread_cond_wait(&event->finished, &mutex);
     pthread_mutex_unlock(&mutex);
@@ -6390,6 +6432,7 @@ static void *schedule(void *unused)
         }
 
         pthread_mutex_lock(&mutex);
+        atomic_fetch_add(&processed, 1);
         event->done = true;
         pthread_cond_signal(&event->finished);
         pthread_mutex_unlock(&mutex);

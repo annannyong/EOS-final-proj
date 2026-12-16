@@ -12,7 +12,7 @@
 <body data-view="dashboard">
   <header class="top">
     <a class="brand" href="/dashboard"><span class="mark" aria-hidden="true">+</span><span>ER Command <small>急診掛號與即時調度</small></span></a>
-    <nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a href="#clinic-schedule">診間排程 ↓</a><a id="simulation-link" href="#simulation" hidden>進階設定 ↓</a></nav>
+    <button id="display-mode" class="secondary">展示視角</button><nav aria-label="入口"><a href="/patient">病患入口 ↗</a><a href="/staff">醫護入口 ↗</a><a href="#clinic-schedule">診間排程 ↓</a><a id="simulation-link" href="#simulation" hidden>進階設定 ↓</a></nav>
     <span id="connection" class="connection" role="status">連線中…</span>
   </header>
   <main class="dashboard">
@@ -60,7 +60,12 @@
         </div>
       </details>
     </section>
+    <div id="live-bar" class="live-only"><strong id="live-kpi"></strong><span id="live-link"></span>
+      <button id="views-toggle" class="secondary" aria-expanded="true">視角選單</button>
+      <button id="eos-toggle" class="secondary" aria-expanded="true">技術面板</button></div>
     <div class="dashboard-grid">
+      <aside id="views" class="live-only panel"><h2>展示視角</h2><small>只切換畫面，保留進度</small>
+        <div id="view-list"></div><div id="view-guide"></div><div id="join"></div></aside>
       <section class="panel map-panel" aria-labelledby="map-title">
         <div class="panel-heading map-heading">
           <h2 id="map-title">急診平面圖</h2><output id="congestion-led" class="pill" aria-live="polite"></output>
@@ -105,6 +110,7 @@
         <output id="simulation-hud" aria-live="polite"></output>
         <output id="case-hint" aria-live="polite"></output>
         </div>
+        <output id="resource-detail" hidden></output>
         <section id="case-details" class="case-details" aria-label="人物動態" hidden></section>
         <div class="map-footer"><span id="nurse-status" class="nurse-status" aria-live="polite"></span><label class="motion-control">動畫
           <select id="motion-mode">
@@ -112,6 +118,10 @@
             <option value="reduced">減少動畫</option>
           </select>
         </label><span id="walk-speed"></span></div>
+      </section>
+      <section id="eos" class="live-only panel">
+        <div><h2 id="tech"></h2><div id="signals"></div></div>
+        <div><h2>Event Timeline</h2><div id="live-events"></div></div>
       </section>
       <aside class="activity" aria-label="排程與事件">
         <details class="panel" open><summary>護理任務 <span id="task-count" class="pill">0</span></summary>

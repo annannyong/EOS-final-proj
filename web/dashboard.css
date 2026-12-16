@@ -497,3 +497,61 @@ body[data-view="dashboard"] { background: radial-gradient(ellipse at top right, 
 .presentation summary, .simulation > summary { cursor: pointer; padding: 4px 0; }
 .scenario-highlight { outline: 2px solid #ffd266; outline-offset: 2px; }
 #presentation-registration { margin-top: 10px; }
+
+/* Projection uses the existing floor, scenario controls and live feed. */
+.live-only { display: none; }
+.route-lines { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+.route-lines polyline { fill: none; stroke: #7dffe2; stroke-width: .38; stroke-dasharray: 1.1 .65; }
+#resource-detail { padding: 5px 15px; color: var(--amber); }
+#floor :is([data-bed],[data-trolley],[data-parking-slot],[data-care-slot],[data-waiting-bay]) { cursor: pointer; pointer-events: auto; }
+.presenting .dashboard > :not(#presentation,.dashboard-grid,#live-bar,#notice),
+.presenting .activity, .presenting .map-footer, .presenting .top nav,
+.presenting #presentation-action, .presenting #presentation-registration { display: none; }
+.presenting .top { min-height: 46px; padding: 5px 16px; gap: 12px; }
+.presenting .dashboard { max-width: none; padding: 6px 12px; font-size: .83rem; }
+.presenting #presentation { padding: 6px 10px; margin: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.presenting #presentation :is(.panel-heading,form) { padding: 0; margin: 0; }
+.presenting #presentation-details { display: flex; align-items: center; gap: 10px; flex: 1 1 12rem; }
+.presenting #presentation-result { margin: 0; max-height: 3em; overflow: auto; }
+.presenting :is(button,select,input) { min-height: 32px; font-size: .81rem; padding: 5px 9px; }
+.presenting .simulation-form label { display: flex; align-items: center; white-space: nowrap; gap: 6px; width: auto !important; }
+.presenting #live-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px; }
+#live-kpi { flex: 1; font-variant-numeric: tabular-nums; color: var(--teal); }
+.presenting .dashboard-grid { gap: 8px; grid-template-columns: minmax(0,1fr) 248px; }
+.presenting .map-panel { grid-area: 1/1; position: relative; }
+.presenting .map-heading { padding: 6px 12px; }
+.presenting .case-tools { padding-bottom: 6px; }
+.presenting #case-details { max-height: 9em; overflow: auto; }
+.presenting #views { display: block; grid-area: 1/2; padding: 12px; overflow: auto; max-height: max(485px, 100svh - 320px); }
+.presenting #eos { display: grid; grid-column: 1/-1; grid-template-columns: 3fr 2fr; gap: 14px; padding: 10px 14px; }
+#eos > div { min-width: 0; max-height: clamp(106px,16svh,220px); overflow: auto; }
+#eos h2, #views h2 { font-size: .96rem; color: var(--teal); }
+#eos h2 { position: sticky; top: 0; background: #122131; }
+#eos p { padding: 3px 0; border-bottom: 1px solid #24374b; font-variant-numeric: tabular-nums; }
+#view-list { display: grid; gap: 4px; margin: 10px 0; }
+#view-list button { text-align: left; background: #1c3245; color: var(--text); border-left: 3px solid transparent; padding: 8px; }
+#view-list small { margin-right: 10px; color: inherit; }
+#view-list [aria-pressed=true] { color: var(--teal); background: #17433f; border-color: var(--teal); }
+#view-guide { color: var(--muted); }
+#join { text-align: center; margin-top: 8px; }
+#join img { background: white; border: 5px solid white; border-radius: 6px; }
+#live-events [data-kind=preempt], #live-events [data-kind=rescue] { color: var(--red); }
+#live-events [data-kind=aging], #live-events [data-kind=reservation], #live-events [data-kind=timeout] { color: var(--amber); }
+#live-events [data-kind=resume], #live-events [data-kind=release] { color: var(--teal); }
+.presenting .floor { height: max(400px, 100svh - 42svh); }
+.presenting.hide-eos .floor { height: max(440px, 100svh - 238px); }
+.presenting.hide-views .dashboard-grid { grid-template-columns: minmax(0,1fr); }
+.presenting.hide-views #views, .presenting.hide-eos #eos { display: none; }
+.presenting #floor .tracked { outline: 2px solid var(--teal); outline-offset: 3px; }
+.presenting #floor .urgent-focus { outline-color: var(--red); box-shadow: 0 0 12px var(--red); }
+.presenting #floor :is(.shield,.reserved) { outline: 2px solid var(--amber); }
+.presenting #floor .shield::after { content: "🔒"; position: absolute; right: -16px; top: 0; }
+@media(max-width: 1000px) {
+  .presenting .dashboard-grid, .presenting #eos { grid-template-columns: minmax(0,1fr); }
+  .presenting #views { grid-area: 1/1; max-height: none; }
+  .presenting .map-panel { grid-area: auto; }
+  #view-list { grid-template-columns: 1fr 1fr; }
+  .presenting .top { flex-wrap: wrap; }
+  .presenting #presentation-controls { max-width: 100%; }
+  .presenting #presentation select { min-width: 0; }
+}
