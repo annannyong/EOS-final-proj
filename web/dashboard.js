@@ -502,7 +502,7 @@ function updateSimulation(state) {
 }
 
 function render(state) {
-  if (state.online && !devMode && state.presentation?.stage === 0 && state.controller?.visible !== undefined) {
+  if (state.online && !devMode && state.presentation?.stage === 0 && !state.simulation.configured && state.controller?.visible !== undefined) {
     const { enabled, gpio, last_key } = state.controller;
     state = { ...state, controller: { enabled, gpio, last_key },
       events: state.events.filter(event => event.kind !== "reaper") };

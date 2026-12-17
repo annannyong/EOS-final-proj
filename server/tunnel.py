@@ -27,7 +27,11 @@ async def run():
     binary = shutil.which("cloudflared") or str(Path.home() / ".local/bin/cloudflared")
     # Bind first: never publish an unrelated service if the port was already occupied.
     with socket.socket() as sock:
+        # An immediate restart can leave accepted connections in TIME_WAIT.
+        # SO_REUSEADDR still excludes an existing listener on this address.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 3001))
+        sock.listen()
         server = uvicorn.Server(uvicorn.Config(app, proxy_headers=False, access_log=False, ws_max_size=4096))
         gateway = asyncio.create_task(server.serve(sockets=[sock]))
         while not server.started:

@@ -423,6 +423,19 @@ ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
 
 ## 期末展示模式
 
+開啟 `/dashboard?presentation=1` 或按「展示視角」，右側切換八個投影視角，底部顯示對應的排程狀態與事件。兩區都可收合。點選人物、推床或床位查看詳情，以編號或暱稱搜尋角色。切換視角保留同一場模擬。回到「開發視角」可查看原有完整面板，進階操作仍使用 `/dashboard?developer=1`。
+
+| 投影視角 | 搭配下方的情境 |
+| --- | --- |
+| 1 系統總覽 | 1 觀察自主到院、分工及連線 |
+| 2 報到與候診 | 2、3 對照檢傷、Priority、Aging 與叫號 |
+| 3 病床與推床 | 1、6 追蹤預留、取床、載人保護、交接與釋放 |
+| 4 緊急搶占 | 4 觀察空推床暫停放及原任務恢復 |
+| 5 急救與留觀 | 5、6、7 觀察接駁、急救、手術、巡房及複診 |
+| 6 負載與燈號 | 8 觀察突發到院、資源使用率與恢復 |
+| 7 實體控制 | 9 使用控制器，操作方式見上方鍵盤說明 |
+| 8 多人互動 | 1 或沿用現場進度，投影掛號 QR Code，管理掛號與訪客接管 |
+
 在 Dashboard 登入院內帳號，選擇情境即可準備。C Core 使用原本的排程建立檢傷、診療、轉送和留觀狀態。達到條件後停在 **Ready**，便於先講解。按同一個按鈕開始、暫停或繼續。倍速可選 1×／2×／4×，開始後預設每 10 個模擬秒新增一位背景病患。進階設定可調整 Seed、資源、到院、Aging 與留觀參數。
 
 | 情境 | Ready 畫面與操作 |
@@ -430,7 +443,7 @@ ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
 | 1 Normal Operation | 一般診間、候診、留觀與待檢傷同時可見。開始後用手機掛號，投影會聚焦新病患 |
 | 2 Priority Scheduling | 診間正在診療，候診至少有兩個不同優先權。開始後看哪位病患實際獲叫號 |
 | 3 Bounded Aging | 診間忙碌且 Level 5 候診。用 1× 看 Priority 5 → 4 → 3，核對 Level 2 與同順位的排序 |
-| 4 Emergency Preemption | 已啟用的護理師皆有工作。開始後用手機 SOS、GPIO17 或備援按鈴，看搶占及恢復 |
+| 4 Emergency Preemption | 已啟用的護理師皆有工作，空推床正在歸還。先用 1×，開始後立即按鈴或送出手機 SOS，觀察 `RETURNING → PARKING_CART → SUSPENDED`。救援結束後追蹤原任務 ID 的恢復與歸還 |
 | 5 Ambulance Arrival & ER | 有接駁護理師與推床。開始後用實體 B、PC B 或畫面按鈕，觀察入口交接與檢傷 |
 | 6 Resource Contention | ER 正在處置病患，另有危急病患候床。開始後看紅燈、現場支援與床位釋出後的轉送 |
 | 7 Observation & Deterioration | 已入住留觀並有主責醫師和巡房任務。開始後用 D 或畫面事件觸發異常 |
@@ -443,9 +456,13 @@ ER_DEMO=1 ER_CORE_HOST="$ER_CORE_HOST" ER_CORE_PORT=7100 \
 
 「開放手機掛號」可取得使用 `ER_PATIENT_URL` 的 QR Code。過往 A～H、模擬 API 和虛擬鍵盤可供測試與開發，院內操作員從 `/dashboard?developer=1` 的進階設定操作。 [15 分鐘中文講稿與實機驗收](docs/final-demo.md)
 
+- 病患在 `/patient` 用虛構資料掛號，暱稱可留空，重名時以病患編號區分。由「我的角色／就醫進度／病歷／通知」追蹤位置、SOS、叫號及離院結算。焦慮、不適和診斷為模擬資訊。按「啟用叫號聲」開啟提示音和瀏覽器支援的語音，畫面同步顯示文字。
+- 在 `/staff` 選現有護理師，使用「我的角色／任務中心／通知／紀錄」。Auto 由核心派工及執行，Assisted 接受中央派工後逐步確認，Manual 可在任務中心選擇核心列出的病患、工作及可用檢傷站。一般工作在有空閒 Manual 護理師時提供 5 個模擬秒的優先領單時間。緊急事件仍由核心派工。正式展示的醫師由核心自動處置，手機只供觀察。
+- 切換模式保留原任務及資源。離開頁面會嘗試交回 Auto，失聯 15 秒後由核心收回控制權。視角 8 的院內操作員可暫停新掛號，既有病患仍可求助。訪客接管預設關閉，開啟後由區網 `/staff` 加入，關閉時收回訪客控制權。
+
 ### 救護車入口接駁
 
-背景到院、展示按鈕與 PC／GPIO B 鍵共用 C Core 的入口流程。病患先在 Ambulance Bay 用原有擔架等待。核心派護理師取空床、到入口確認交接並檢傷。入口檢傷不占 TR01／TR02。危急病患缺少推床時可先由核心安排現場支援，入口檢傷與急救醫師待命可並行。
+背景到院、展示按鈕與 PC／GPIO B 鍵共用 C Core 的入口流程。病患先在 Ambulance Bay 用原有擔架等待。核心派護理師取空床、到入口確認交接並檢傷。入口檢傷不占 TR01／TR02。危急病患缺少推床時可先由核心安排現場支援，入口檢傷與急救醫師待命可並行。原護理師仍在入口且資源可用時，優先沿用原人員及推床，自動模式直接接續。玩家確認接單與接人時仍在入口。改派時由接手者抵達後再轉送。
 
 檢傷後依 Level 轉 ER 或 W01～W10。急救床滿載時維持原站位及占用推床，ER 釋出後按正常順位轉送。Dashboard 保留每位病患、接駁任務及位置。Staff 接管時可按「確認救護車交接」再「完成入口檢傷」。
 
@@ -464,7 +481,17 @@ Exp1／Exp2 的 CLI、CSV 欄位與分析工具維持相容。救護車案件現
 4. VirtualBox 優先用橋接網卡，客機以自己的區網 IP 提供 Dashboard。若 Wi-Fi 不支援橋接，改 NAT 並新增主機 TCP 3000 到客機 TCP 3000 的轉送，主機端監聽區網介面。手機 QR Code 使用主機區網 IP。若 C Core 也在同一客機，FastAPI 以 `127.0.0.1:7100` 連線即可。只有 Core 位於客機且 FastAPI 在外部時才需另配置 7100 轉送。
 5. 手機熱點無法互通時，改接預先設定的獨立路由器。反向切換時把所有裝置重新加入熱點。重查 PC／RPi IP，更新 PC 的 `ER_CORE_HOST`、`ER_PATIENT_URL` 和防火牆後重啟 FastAPI。開啟新 PC 網址，確認 WebSocket、實體 LED 及另一支手機的掛號和 SOS，再投影新的 QR Code。維持原 C Core 程序及固定 `ER_SESSION_KEY` 可在服務重連後保留核心資料及相同主機名稱下的瀏覽器登入。
 
-TCP Key、院內密碼、Wi-Fi 密碼由現場操作者保管。安裝依賴與更新程式在上課前完成，現場服務與 QR Code 只使用 LAN。
+TCP Key、院內密碼、Wi-Fi 密碼由現場操作者保管。安裝依賴與更新程式在上課前完成，預設只啟動 LAN。啟動 FastAPI 前請將 `ER_PATIENT_URL` 指向手機可達的 `http://<區網位址>:3000/patient`，尤其是投影端使用 loopback 或 VM 既有轉送時。
+
+**選用 Cloudflare Quick Tunnel**。在 PC 安裝 [官方 cloudflared](https://developers.cloudflare.com/tunnel/downloads/)，放入 `PATH` 或 `~/.local/bin/cloudflared`。完成上方 LAN 啟動後，另開終端機，以相同帳號、執行環境及 `ER_CORE_HOST`、`ER_CORE_PORT`、`ER_CORE_KEY` 執行下列指令。Pi 不需連上網際網路。
+
+```bash
+.venv/bin/python -m server.tunnel
+```
+
+- 指令只轉送 `127.0.0.1:3001` 的病患 Gateway，與 LAN 共用 C Core。請勿對外轉送管理服務 3000 或 TCP 7100。公開端自動配發虛構主訴，使用獨立的安全 Cookie 及 WSS。
+- 通過外部 HTTPS 和 Core 健康檢查後，終端機才會印出 `Public` 網址。視角 8 自動更新 Public QR，亦可在 LAN 查看 `/api/demo/public-url`。現場先從行動網路測試掛號及 SOS。臨時網域的 DNS 可能延遲生效，程式會持續重試。
+- Ctrl+C 關閉 Tunnel，重跑指令取得新網址。顯示「公開入口不可用」時請直接切回原區網或熱點，掃 LAN 備案。切換不需重設模擬。不同網域不共用瀏覽器 Session，原病例仍留在 Core。
 
 ## 展示操作
 
@@ -555,7 +582,9 @@ make -C rpi
 
 候診驗收包括 20 位同時掛號、兩個檢傷站限制、十台推床占滿、病患保留原車、重連及臥床病患急救。留觀驗收包括多張推床並行及資源保護、巡房逾時與替補、複診逾時改派與舊指派失效、延長留觀，以及暫停模擬時由人員確認急救並讓醫師走回支援。
 
-可選的瀏覽器驗收需要先以 `ER_DEMO=1` 啟動兩個程式，並讓 C 使用預設 30 秒接單逾時。請使用獨立展示資料，測試會載入並清除場景。
+已安裝 Playwright 和 Chromium 時，可用 `.venv/bin/python tests/run_browser.py browser_views.py browser_players.py` 在獨立埠驗收八個視角、手機及多人操作。`tests/test_public.py` 使用本機 Gateway 測試權限、並行 SOS 與雙 QR，執行時不啟動公開 Tunnel。
+
+逐支執行下列瀏覽器驗收需要先以 `ER_DEMO=1` 啟動兩個程式，並讓 C 使用預設 30 秒接單逾時。請使用獨立展示資料，測試會載入並清除場景。
 
 ```bash
 .venv/bin/python -m pip install playwright
