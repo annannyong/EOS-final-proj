@@ -1,5 +1,5 @@
 import {
-  $, $$, createCalls, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
+  $, $$, createCalls, careEvent, conditionStatus, doctorDuty, escapeHtml, kindName, locationName, notice, patientStatus, pill, request, stream,
   surgeryUrgency, taskStatus, taskWait,
   transportPhase, urgentKind, stretcherWait,
 } from "./shared.js";
@@ -106,21 +106,41 @@ function displayStage(task) {
     ? "等待醫護確認抵達" : taskStatus[task.status];
 }
 
-function taskCard(task) {
+function taskLink(code) {
+  return `<button type="button" class="case-link" data-select-case="${escapeHtml(code)}">${escapeHtml(code)}</button>`;
+}
+
+function taskCard(task, { grouped = false, emergency = false } = {}) {
   const source = sourceNames[task.source];
-  const label = task.manual ? `${source}・人工接管` :
-    task.auto_managed ? `${source}・自動執行` : source;
-  const emergency = task.priority <= 1;
-  const owner = task.nurse || task.carrier || taskWait[task.wait_reason] || "等待派工";
+  const previous = task.suspended_nurse ? "・原 " + taskLink(`N${String(task.suspended_nurse).padStart(2, "0")}`) : "";
+  const owner = task.nurse ? taskLink(task.nurse) : `尚未分配${previous}`;
   const park = task.park_destination ? `・${locationName(task.park_destination)}` : "";
-  return `<article data-task="${task.id}" data-priority="${task.priority}" class="${emergency ? "urgent" : ""}">
-      <div class="task-title"><h4>${emergency ? `P${task.priority}・` : ""}${task.patient ? `${escapeHtml(task.patient)}｜` : ""}${kindName[task.kind]}</h4><small>${label}</small></div>
-      <p>${locationName(task.location)}${task.destination ? ` → ${task.destination}` : ""}｜${owner}${task.reassignments ? `｜改派 ${task.reassignments} 次` : ""}</p>
-      ${task.carrier && task.wait_reason ? `<p>${taskWait[task.wait_reason]}</p>` : ""}
-      ${task.preempted_task ? `<p>中斷原任務 #${task.preempted_task} → 緊急任務 #${task.id}</p>` : ""}
-      ${task.trolley && park ? `<p>${task.trolley}${park}</p>` : ""}
-      <div class="task-stage">${pill(displayStage(task), emergency ? "alert" : "warn")}</div>
-    </article>`;
+  const destination = task.destination ? ` → ${task.destination}` : "";
+  const wait = taskWait[task.wait_reason];
+  return `<article data-task="${task.id}" data-priority="${task.priority}" class="nursing-task">
+    <div class="task-title"><h4>#${task.id} · P${task.priority} · ${kindName[task.kind]}</h4><small>${source}${task.manual ? "・人工接管" : ""}</small></div>
+    <p>${!grouped && task.patient ? taskLink(task.patient) + "・" : ""}${locationName(task.location)}${destination} · ${owner}
+      ${task.trolley ? ` · ${task.trolley}` : ""}${park}</p>
+    <div class="task-stage">${pill(displayStage(task), emergency ? "alert" : "warn")}
+      ${task.timed_out ? pill("接單逾時", "alert") : ""}
+      <span>${task.reassignments ? `改派 ${task.reassignments} 次 · ` : ""}等待 ${formatDuration(Math.floor(task.wait_ms / 1000))}</span></div>
+    ${wait ? `<p>${wait}</p>` : ""}
+    ${task.preempted_task ? `<p>中斷原任務 #${task.preempted_task}</p>` : ""}
+    ${task.interrupted_by ? `<p>中斷本任務的評估 #${task.interrupted_by}</p>` : ""}
+  </article>`;
+}
+
+function emergencyCase(patient, reason, tasks) {
+  const waiting = reason ? `等待 ${formatDuration(Math.floor(reason.wait_ms / 1000))}` : "";
+  return `<div class="emergency-case" data-emergency-patient="${patient.id}">
+    <h4>${taskLink(patient.code)} <small>ID ${patient.id} · ${patient.level ? `Level ${patient.level}` : "待檢傷"}</small></h4>
+    <p>${locationName(patient.location)} · ${patientStatus[patient.status]}
+      ${patient.trolley ? " · " + patient.trolley : ""}${waiting ? " · " + waiting : ""}</p>
+    ${reason?.er_full ? '<p class="critical-wait">急救床已滿</p>' : ""}
+    ${reason?.wait_reason && reason.wait_reason !== "er_full" ? `<p>${taskWait[reason.wait_reason]}</p>` : ""}
+    ${tasks.length ? tasks.map(task => taskCard(task, { grouped: true, emergency: true })).join("") :
+      '<p>尚未分配護理師・等待派工</p>'}
+  </div>`;
 }
 
 const clinicStages = {
@@ -219,25 +239,34 @@ function renderQueue(selector, queue, columns, details, empty) {
 
 function scheduleMarkup(state) {
   const tasks = [...state.tasks].sort((a, b) => a.priority - b.priority || a.id - b.id);
-  const ready = tasks.filter(task => task.status === "queued");
-  const assigned = tasks.filter(task => task.status !== "queued");
-  const beds = state.observation_queue;
-  const queues = state.clinic_schedule?.queues;
-  const roomQueue = queues ? [...queues.general, ...queues.er, ...queues.or] : [];
+  const patients = new Map(state.patients.map(patient => [patient.id, patient]));
+  const critical = new Map(state.critical_cases.map(entry => [entry.patient_id, entry]));
+  const groups = new Map();
+  const emergency = [];
+  const routine = [];
+  for (const task of tasks) {
+    if (task.priority > 1 && !(task.handoff && critical.has(task.patient_id))) {
+      routine.push(taskCard(task));
+    } else if (patients.has(task.patient_id)) {
+      if (!groups.has(task.patient_id)) groups.set(task.patient_id, []);
+      groups.get(task.patient_id).push(task);
+    } else emergency.push(taskCard(task, { emergency: true }));
+  }
+  const cards = [];
+  for (const [id, reason] of critical) cards.push(emergencyCase(patients.get(id), reason, groups.get(id) ?? []));
+  for (const [id, related] of groups) {
+    if (!critical.has(id)) cards.push(emergencyCase(patients.get(id), null, related));
+  }
   function group(id, name, items, empty) {
-    return `<section id="${id}" class="task-group"><h3>${name}<span>${items.length}</span></h3>
+    return `<section id="${id}" class="task-group"><h3>${name}<span aria-label="待處理數">${items.length}</span></h3>
       ${items.join("") || `<p class="muted">${empty}</p>`}</section>`;
   }
+  const busy = state.staff.filter(member => member.kind === "nurse" &&
+    member.status !== "available" && member.status !== "disabled").length;
   $("#task-count").textContent = state.tasks.length;
-  $("#tasks").innerHTML = group("ready-queue", "Ready Queue", ready.map(taskCard), "目前沒有等待派工的任務") +
-    group("running-tasks", "進行中／待接單", assigned.map(taskCard), "目前沒有已指派的任務") +
-    group("waiting-resources", "等待資源", [
-      ...ready.filter(t => t.waiting_for_trolley).map(t =>
-        `<p class="resource-wait">${t.patient} <span>等待推床 · ${t.destination}</span></p>`),
-      ...beds.map(p => `<p class="resource-wait">${escapeHtml(p.patient)} <span>${patientStatus[p.status]}</span></p>`),
-      ...roomQueue.map(p => `<p class="resource-wait">${escapeHtml(p.patient)} <span>${escapeHtml(
-        p.hold ? clinicHolds[p.hold] : p.projected_room ? `預計 ${p.projected_room}` : "等待診療資源")}</span></p>`),
-    ], "目前沒有等待診間或病床的案件");
+  $("#nursing-load").textContent = `護理師忙碌 ${busy}／${state.capacity.nurses}`;
+  $("#tasks").innerHTML = group("emergency-tasks", "緊急事項 Emergency Tasks", [...cards, ...emergency], "目前沒有緊急事項") +
+    group("routine-tasks", "一般事項 Routine Tasks", routine, "目前沒有一般事項");
 
   $("#events").innerHTML = state.events.map(event => {
     const time = new Date(event.time * 1000).toLocaleTimeString("zh-TW", { hour12: false });
@@ -311,14 +340,19 @@ function renderObservation(state) {
     if (bed.status !== "occupied" || !p)
       return `<tr><th scope="row">${bed.location}</th><td colspan="6">${({ available: "可用", reserved: "已預留", disabled: "停用" })[bed.status]}</td></tr>`;
     const stay = p.observation;
+    const active = rounds.find(task => task.patient_id === p.id);
+    const notes = (p.observation_events ?? []).map(entry => `<small>${careEvent[entry.event] || entry.event}
+      ${entry.actor ? " · " + entry.actor : ""} · ${compactTime(entry.ago_ms)} 前</small>`).join("");
     return `<tr data-observation-bed="${bed.location}"><th scope="row">${bed.location}</th>
-      <td>${p.code}<small>第 ${p.level} 級</small></td>
+      <td>${taskLink(p.code)}<small>第 ${p.level} 級</small></td>
       <td>${stay.postoperative ? "術後留觀" : "一般留觀"}<small>${conditionStatus[p.condition_status]}</small></td>
       <td>${p.primary_doctor_id || "—"}<small>護理 ${p.assigned_nurse_id || "—"}</small></td>
-      <td>${compactTime(stay.elapsed_ms)}</td><td>${stay.overdue ? pill("逾時", "alert") : `下次 ${compactTime(stay.next_round_in_ms)}`}
-        <small>${stay.last_round_at_ms ? `上次 ${compactTime(stay.last_round_ago_ms)} 前・評估 ${compactTime(stay.last_round_duration_ms)}` : "尚未巡房"}</small></td>
+      <td>${compactTime(stay.elapsed_ms)}</td><td>下次 ${compactTime(stay.next_round_in_ms)}
+        ${stay.overdue ? pill("逾時", "alert") : ""}
+        <small>${stay.last_round_at_ms ? `上次 ${compactTime(stay.last_round_ago_ms)} 前` : "尚未巡房"}</small>
+        <small>${active ? `#${active.id} · ${taskStatus[active.status]} · ${active.nurse || "尚未分配"}` : "等待排程時間"}</small></td>
       <td>${p.emergency_state || p.condition_status === "critical" ? pill("緊急事件", "alert") :
-        p.follow_up ? doctorDuty[p.follow_up.stage] || "等待複診" : stay.round_status ? taskStatus[stay.round_status] : "—"}</td></tr>`;
+        p.follow_up ? doctorDuty[p.follow_up.stage] || "等待複診" : "—"}${notes}</td></tr>`;
   }).join("");
   $("#observation-staff").innerHTML = [
     `<article class="operation-card"><h3>巡房派工</h3><p>${rounds.map(task => `${task.nurse || "待派工"} → ${task.location}`).join("・") || "目前沒有巡房任務"}</p></article>`,

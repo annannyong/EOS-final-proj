@@ -136,7 +136,7 @@ def check_simulation(browser, page, nurse):
     expect(page.locator("#simulation-status")).to_contain_text("已暫停 · 10 位到院")
     expect(page.locator(".actor.simulated")).to_have_count(10)
     form.get_by_role("button", name="同時求助與搶占").click()
-    expect(page.locator("#ready-queue")).to_contain_text("等待護理人力")
+    expect(page.locator("#emergency-tasks")).to_contain_text("等待護理人力")
     expect(page.locator("#events")).to_contain_text("暫停")
     expect(page.locator("#statistics")).to_contain_text("搶占次數")
     expect(page.locator("#timeline [data-timeline-task]").first).to_be_visible()

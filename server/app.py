@@ -271,7 +271,7 @@ class Resources(BaseModel):
     doctors: int = Field(ge=1, le=3)
     er: int = Field(ge=1, le=2)
     triage: int = Field(ge=1, le=2)
-    beds: int = Field(ge=4, le=10)
+    beds: int = Field(ge=1, le=10)
     trolleys: int = Field(ge=1, le=10)
 
 
@@ -375,6 +375,7 @@ def project(state, view, session, role=None, developer=False):
         board["staff"] = [{k: v for k, v in m.items() if k != "control_owner"} for m in state["staff"]]
         board["access"] = state["access"]
         board["ambulance_arrivals"] = state.get("ambulance_arrivals", [])
+        board["critical_cases"] = state.get("critical_cases", [])
         stage = (board["presentation"] or {}).get("stage", 0)
         presenting = bool(stage)
         revealed = DEMO and state.get("reaper_revealed", False) and stage in {0, 9}

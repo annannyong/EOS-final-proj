@@ -350,11 +350,12 @@ export function createFloor() {
     const rack = task.cart_origin || "PARK";
     const park = inside(rack, trolley);
     const approach = outward(rack, trolley, false);
-    const pickup = (task.reuse_trolley || task.return_only) && task.location !== "AMB" ? bedside(task.location) : inside(task.location, patient);
-    const patientPath = [...approach, ...outward(task.location, patient, false).reverse()];
+    const pickup = task.loaded_path?.[0] ?? ((task.reuse_trolley || task.return_only) && task.location !== "AMB" ?
+      bedside(task.location) : inside(task.location, patient));
+    const patientPath = task.cart_approach ?? [...approach, ...outward(task.location, patient, false).reverse()];
     const start = outward(task.location, patient, false);
     start[0] = pickup;
-    const loadedPath = [...start, ...outward(task.destination, patient, false).reverse().slice(0, -1), bedside(task.destination)];
+    const loadedPath = task.loaded_path ?? [...start, ...outward(task.destination, patient, false).reverse().slice(0, -1), bedside(task.destination)];
     const fetchPath = nurseApproach(actor, task, rack, false, cartSlot);
     const meet = nurseApproach(actor, task, task.location, false, cartSlot);
     meet[meet.length - 1] = pickup;
@@ -450,7 +451,7 @@ export function createFloor() {
       const approach = task ? nurseApproach(actor, task, task.location, atDoor) : null;
       actor.element.classList.remove("pushing");
       if (task?.handoff && task.status === "arrived") {
-        paint(actor, { point: inside(task.location, actor) }, "handoff", "現場急救支援");
+        paint(actor, { point: actors.get(task.patient)?.data.stop_position ?? inside(task.location, actor) }, "handoff", "現場急救支援");
       } else if (task?.kind === "triage") {
         const walking = ["en_route", "resuming"].includes(task.status);
         const pose = walking ? timedPath(approach, clock(time, task.route_simulated) - task.route_at,
@@ -463,7 +464,8 @@ export function createFloor() {
           task.route_simulated && !state.simulation.running, task.approach_ms);
         paint(actor, pose, pose.finished ? "at_door" : "en_route", pose.finished ? "等待確認抵達" : "前往");
       } else if (["round", "waiting_round", "support"].includes(task?.kind) && task.status === "arrived") {
-        paint(actor, { point: inside(task.location, actor) }, "rounding", task.kind === "waiting_round" ? "候診巡視" : task.kind === "support" ? "處置支援" : "巡房");
+        paint(actor, { point: actors.get(task.patient)?.data.stop_position ?? inside(task.location, actor) },
+          "rounding", task.kind === "waiting_round" ? "候診巡視" : task.kind === "support" ? "處置支援" : "巡房");
       } else if (task?.status === "arrived") {
         const elapsed = clock(time, task.arrival_simulated) - task.arrival_at;
         const hasArrival = task.arrival_simulated || task.arrival_at !== 0;
@@ -625,7 +627,7 @@ export function createFloor() {
       actor.element.classList.toggle("reaper-hit", patient && data.id === hit);
       actor.element.classList.toggle("reaper-target", patient && data.id === selected);
       const pose = movement ? timed(actor, movement, time) :
-        { point: inside(data.location, actor),
+        { point: data.stop_position ?? inside(data.location, actor),
           finished: true };
       if (patient) actor.element.dataset.pose = !pose.finished && !riding.has(actor.id) ? "standing" : data.posture;
       actor.element.hidden = data.status === "disabled" || (data.status === "discharged" && pose.finished) || riding.has(actor.id);

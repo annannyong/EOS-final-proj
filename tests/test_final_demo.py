@@ -68,12 +68,86 @@ class FinalDemoTest(unittest.TestCase):
         if stage == 6:
             self.assertEqual(statuses.count("resuscitating"), state["capacity"]["er"])
             self.assertIn("wait_er", statuses)
+            self.assertTrue(any(p["status"] == "wait_er" and p["location"].startswith("W") and p["trolley"]
+                                for p in state["patients"]))
             self.assertEqual(state["congestion"]["state"], "RED")
         if stage == 7:
-            self.assertIn("bed", statuses)
-            self.assertIn("round", {t["kind"] for t in state["tasks"]})
+            self.assertEqual(statuses.count("bed"), 4)
+            self.assertTrue(any(t["kind"] == "round" and t["status"] == "arrived" for t in state["tasks"]))
         if stage == 8:
             self.assertEqual(state["congestion"]["state"], "GREEN")
+
+    def test_ward_prepares_staggered_rounds_and_assesses_the_selected_patient(self):
+        with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            act(client, "prepare", 7)
+            ready = dashboard(client)
+            ward = [p for p in ready["patients"] if p["status"] == "bed"]
+            self.assertEqual(len(ward), 4)
+            self.assertEqual(len({p["location"] for p in ward}), 4)
+            self.assertTrue(all(p["primary_doctor_id"] and p["observation"]["active"] for p in ward))
+            times = sorted(p["observation"]["next_round_in_ms"] for p in ward)
+            self.assertEqual([b - a for a, b in zip(times, times[1:])], [5000] * 3)
+            self.assertTrue(any(t["kind"] == "round" and t["status"] == "arrived" and t["nurse"] == "N09"
+                                for t in ready["tasks"]))
+            self.assertTrue(any(p["status"] == "consulting" for p in ready["patients"]))
+            target = next(p for p in ward if p["id"] == ready["presentation"]["result"]["patient_id"])
+            self.assertEqual(target["condition_status"], "stable")
+            act(client, "run")
+            key(client, "D")
+            reported = dashboard(client)
+            task = next(t for t in reported["tasks"] if t["source"] == "controller" and t["kind"] == "aid")
+            self.assertEqual((task["patient_id"], task["priority"]), (target["id"], 1))
+            case = next(p for p in reported["patients"] if p["id"] == target["id"])
+            self.assertEqual(case["level"], target["level"])
+            self.assertIsNone(case["follow_up"])
+            self.assertIn(("doctor_notified", target["primary_doctor_id"]),
+                          [(e["event"], e["actor"]) for e in case["observation_events"]])
+            doctor = client.http(f"/api/state/staff?role={target['primary_doctor_id']}")
+            self.assertTrue(any(target["code"] in e["message"] and "病況異常通知" in e["message"]
+                                for e in doctor["alerts"]))
+            with self.assertRaises(HTTPError) as duplicate:
+                act(client, "incident", ward[0]["id"], event="crisis")
+            self.assertEqual(duplicate.exception.code, 409)
+            act(client, "pause")
+            act(client, "speed", 2)
+            frozen = dashboard(client)
+            self.assertEqual(frozen["simulation"]["clock_ms"], ready["simulation"]["clock_ms"])
+            self.assertEqual(frozen["simulation"]["speed"], 2)
+            act(client, "run")
+            treated = advance(client, 60, lambda s: any(
+                p["id"] == target["id"] and p["status"] == "resuscitating" for p in s["patients"]))
+            case = next(p for p in treated["patients"] if p["id"] == target["id"])
+            self.assertEqual((case["level"], case["status"]), (1, "resuscitating"))
+            self.assertTrue(case["needs_stretcher"])
+            self.assertNotEqual(treated["congestion"]["state"], "RED")
+            self.assertIn(target["id"], [p["patient_id"] for p in treated["critical_cases"]])
+            self.assertTrue(any(t["kind"] == "transport" and t["location"] == target["location"] and
+                                t["patient_id"] == target["id"] for t in treated["tasks"]))
+            other_ids = {p["id"] for p in ward} - {target["id"]}
+            later = advance(client, 25, lambda s: all(p["observation"]["last_round_at_ms"] for p in s["patients"]
+                                                     if p["id"] in other_ids))
+            for patient in ward:
+                if patient == target:
+                    continue
+                current = next(p for p in later["patients"] if p["id"] == patient["id"])
+                self.assertGreater(current["observation"]["last_round_at_ms"], 0)
+            self.check_resources(dashboard(client))
+            act(client, "system_reset", confirm=True)
+            self.assertFalse(dashboard(client)["critical_cases"])
+
+    def test_ward_prepares_to_actual_enabled_bed_count_and_uses_dashboard_target(self):
+        with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
+            client.http("/api/demo/resources", dict(nurses=9, doctors=3, er=2, triage=2, beds=2, trolleys=10))
+            act(client, "prepare", 7)
+            ready = dashboard(client)
+            self.assertTrue(ready["presentation"]["ready"])
+            ward = [p for p in ready["patients"] if p["status"] == "bed"]
+            self.assertEqual(len(ward), 2)
+            act(client, "run")
+            act(client, "incident", ward[0]["id"], event="crisis")
+            active = dashboard(client)
+            task = next(t for t in active["tasks"] if t["kind"] == "aid" and t["source"] == "dashboard")
+            self.assertEqual(task["patient_id"], ready["presentation"]["result"]["patient_id"])
 
     def test_aging_exact_boundaries_and_shorter_interval_stays_configured(self):
         with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
@@ -312,14 +386,15 @@ class FinalDemoTest(unittest.TestCase):
                 self.assertEqual(transfer["origin"], "AMB")
                 self.assertEqual(transfer["empty_leg_ms"], 0)
 
-    def test_full_er_keeps_ambulance_cart_until_replacement_reaches_bay(self):
+    def test_full_er_reuses_ambulance_cart_in_waiting_bay_and_directly_into_er(self):
         with tempfile.TemporaryFile() as log, services(log, experiment=True) as client:
             act(client, "prepare", 6)
             act(client, "run")
             key(client, "B")
             case = next(p for p in dashboard(client)["patients"] if p["ambulance"])
-            crew = cart = approach = None
-            waiting = 0
+            cart = None
+            phases = set()
+            approaches = {}
             for _ in range(115):
                 state = advance(client, 1)
                 p = next(p for p in state["patients"] if p["id"] == case["id"])
@@ -327,32 +402,34 @@ class FinalDemoTest(unittest.TestCase):
                 self.check_resources(dict(tasks=active))
                 task = next((t for t in active if t["kind"] == "transport" and t["patient_id"] == p["id"]), None)
                 if task and task["reception"]:
-                    crew, cart = task["nurse"], task["trolley"]
+                    cart = task["trolley"]
                 if not p["ambulance_triaged"]:
                     continue
                 self.assertIsNotNone(cart)
+                self.assertTrue(p["needs_stretcher"])
+                if p["location"].startswith("ER"):
+                    self.assertEqual(phases, {"moving_bay", "wait_er", "moving_er"})
+                    break
                 self.assertEqual(p["trolley"], cart)
                 resource = next(c for c in state["trolleys"] if c["id"] == cart)
                 self.assertEqual(resource["patient_id"], p["id"])
-                self.assertEqual(p["location"], "AMB")
-                if p["status"] == "wait_er":
-                    waiting += 1
-                    self.assertEqual(resource["location"], "AMB")
+                if p["status"] == "wait_er" and p["location"].startswith("W"):
+                    self.assertEqual(resource["location"], p["location"])
+                    self.assertTrue(any(row["patient_id"] == p["id"] for row in state["clinic_schedule"]["queues"]["er"]))
+                    phases.add("wait_er")
                 if not task:
                     continue
                 self.assertEqual(task["trolley"], cart)
                 self.assertTrue(task["reuse_trolley"])
                 self.assertEqual(resource["task_id"], task["id"])
+                self.assertEqual(task["empty_leg_ms"], 0)
                 if task["status"] == "en_route":
-                    self.assertNotEqual(task["nurse"], crew)
-                    self.assertGreater(task["approach_ms"], 0)
-                    self.assertEqual(task["empty_leg_ms"], 0)
-                    approach = task
+                    approaches[task["id"]] = task
                 if task["status"] == "picked_up":
-                    self.assertGreater(waiting, 0)
-                    self.assertIsNotNone(approach)
-                    self.assertEqual(task["lease"], approach["lease"])
-                    self.assertGreaterEqual(task["arrival_at"] - approach["route_at"], approach["approach_ms"])
-                    break
+                    phases.add(p["status"])
+                    approach = approaches.get(task["id"])
+                    if approach:
+                        self.assertEqual(task["lease"], approach["lease"])
+                        self.assertGreaterEqual(task["arrival_at"] - approach["route_at"], approach["approach_ms"])
             else:
                 self.fail("ER never received the waiting ambulance transfer")

@@ -124,8 +124,8 @@
         <div><h2>Event Timeline</h2><div id="live-events"></div></div>
       </section>
       <aside class="activity" aria-label="排程與事件">
-        <details class="panel" open><summary>護理任務 <span id="task-count" class="pill">0</span></summary>
-          <div id="tasks" class="activity-list"></div>
+        <details class="panel nursing-panel" open><summary>護理任務 <span id="task-count" class="pill">0</span><small id="nursing-load"></small></summary>
+          <div id="tasks" class="activity-list" role="region" aria-label="護理任務清單" tabindex="0"></div>
         </details>
         <details class="panel" open><summary>事件紀錄 <span id="transport" class="pill">WebSocket 連線中</span></summary>
           <ol id="events" class="event-list"></ol>
@@ -220,7 +220,7 @@
         <label>一般診療醫師<input name="doctors" type="number" min="1" max="3" required></label>
         <label>急救床與醫師<input name="er" type="number" min="1" max="2" required></label>
         <label>檢傷站<input name="triage" type="number" min="1" max="2" required></label>
-        <label>留觀病床<input name="beds" type="number" min="4" max="10" required></label>
+        <label>留觀病床<input name="beds" type="number" min="1" max="10" required></label>
         <label>移動推床<input name="trolleys" type="number" min="1" max="10" required></label>
         <button>套用資源配置</button>
       </form>

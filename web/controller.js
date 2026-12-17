@@ -19,7 +19,7 @@ const results = {
   paused_or_hidden: "請先召喚死神並開始模擬", event_cooldown: "展示事件冷卻中",
   start_required: "請先開始模擬", ambulance: "救護車抵達，等待推床接駁",
   surge: "已觸發同時緊急求助", observation: "已通知主責醫師與護理師",
-  no_observation: "沒有符合條件的留觀病患", capacity: "展示容量不足",
+  no_observation: "沒有符合條件的留觀病患", active_aid: "留觀病患已有緊急評估任務", capacity: "展示容量不足",
 };
 
 export function createController(devMode) {

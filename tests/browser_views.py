@@ -19,6 +19,8 @@ def main():
         select = page.locator('#presentation-controls [name=stage]')
         select.select_option("4")
         expect(page.locator("#presentation-status")).to_contain_text("Ready")
+        expect(page.locator("#nursing-load")).to_have_text("護理師忙碌 9／9")
+        expect(page.locator("#routine-tasks")).to_be_visible()
 
         def snapshot():
             return context.request.get(BASE + "/api/state/dashboard").json()

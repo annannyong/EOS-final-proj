@@ -23,6 +23,7 @@ const reasons = {
   er: "等待急救床使用中且有病患候床。",
   observation: "等待留觀床入住。",
   round: "等待巡房派工。",
+  er_bay: "等待危急病患由護理師推往臥床候診。",
   load: "等待低負載。",
 };
 const prepareActions = new Set(["prepare", "replay", "system_reset"]);

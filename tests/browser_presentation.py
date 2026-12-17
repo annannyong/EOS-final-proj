@@ -113,8 +113,33 @@ def main():
         assert amb["location"] == "AMB" and not amb["ambulance_triaged"]
         assert "reaper_monitor" not in state
 
+        choose(6, "Resource Contention")
+        emergency = page.locator("#emergency-tasks")
+        expect(emergency.get_by_role("heading", level=3)).to_contain_text("Emergency Tasks")
+        expect(page.locator("#nursing-load")).to_have_text(re.compile(r"護理師忙碌 [1-9]／9"))
+        expect(emergency.locator("[data-emergency-patient]")).to_have_count(3)
+        state = operator.request.get(BASE + "/api/state/dashboard").json()
+        waiting = next(p for p in state["patients"] if p["status"] == "wait_er")
+        card = emergency.locator(f'[data-emergency-patient="{waiting["id"]}"]')
+        expect(card).to_contain_text("急救床已滿")
+        expect(card).to_contain_text(waiting["trolley"])
+        card.locator(":scope > h4").get_by_role("button", name=waiting["code"], exact=True).click()
+        expect(page.locator('#case-search [name="person"]')).to_have_value(waiting["code"])
+
+        choose(7, "Observation & Deterioration")
+        ward = page.locator("#observation-beds [data-observation-bed]")
+        expect(ward).to_have_count(4)
+        expect(watcher.locator("#observation-beds [data-observation-bed]")).to_have_count(4)
+        expect(ward.first).to_contain_text("N09")
+        expect(ward.last).to_contain_text(re.compile(r"下次 \d\d:\d\d"))
+        expect(page.locator("#routine-tasks")).to_contain_text("巡房")
+        play.click()
+        panel.get_by_role("button", name="觸發留觀異常").click()
+        expect(ward.last).to_contain_text("已通知主責醫師")
+        expect(emergency).to_contain_text("緊急評估")
+
         choose(9, "Hardware Interaction")
-        assert confirmations and "手機測試病例" in confirmations[-1]
+        assert any("手機測試病例" in message for message in confirmations)
         assert_hidden(page)
         assert_hidden(watcher)
         play.click()

@@ -29,6 +29,9 @@ export const taskWait = {
   transfer: "等待轉送或資源交接",
   triage_station: "等待可用檢傷站",
   trolley: "等待可用推床",
+  bay: "等待臥床候診位",
+  er_full: "急救床已滿",
+  support: "等待現場照護安全交接",
   er_full_staff: "急救床已滿，等待護理人力到場支援",
   staff: "等待護理人力",
 };
@@ -51,6 +54,7 @@ export const careEvent = {
   follow_up_ack_timeout: "複診接單逾時，重新派工",
   call_deferred: "延後叫號", rescue_support: "現場急救支援", rescue_handoff: "急救交接",
   repeat_rescue: "留觀再急救", resuscitation: "急救", surgery: "手術", reassessment: "穩定後重新評估",
+  deterioration_reported: "已通報病況異常", doctor_notified: "已通知主責醫師",
   transport_delivered: "轉送交接", observation_extended: "延長留觀", discharge_review: "確認可出院",
   discharged: "出院",
 };

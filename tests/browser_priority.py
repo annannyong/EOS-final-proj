@@ -103,7 +103,9 @@ def main():
         }""")
         staff.get_by_role("button", name="接單並出發").click()
         moving = next(t for t in snapshot()["tasks"] if t["id"] == aid["id"])
-        assert moving["from_return"] and moving["origin"] == bay["location"]
+        # The manual return uses wall time and can finish during reload/reconnect.
+        assert (moving["origin"], moving["from_return"]) in {(bay["location"], True), ("NS", False)}, moving
+        assert moving["preempted_task"] == transfer["id"]
         diversion = dashboard.wait_for_function("() => window.diversion.after && window.diversion").json_value()
         assert dist(diversion["before"], diversion["after"]) < 9, diversion
         expect(worker).to_have_attribute("data-stage", "en_route")

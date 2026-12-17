@@ -476,7 +476,9 @@ class DemoTest(unittest.TestCase):
         self.assertEqual(after["controller"]["completed"], 1)
         self.assertEqual(after["controller"]["responded"], 1)
         self.assertEqual(after["controller"]["target"], 0)
-        self.assertIn(self.case_state(case)["status"], {"wait_er", "er_reserved"})
+        self.assertEqual(self.case_state(case)["status"], "er_reserved")
+        self.assertTrue(self.case_state(case)["needs_stretcher"])
+        self.transfer(case, "ER01", "moving_er")
         self.simulation("reset", seed=43, initial=5)
         reset = self.staff.state()["controller"]
         self.assertNotIn("target", reset)
@@ -662,7 +664,7 @@ class DemoTest(unittest.TestCase):
         phone, critical = self.register()
         task = self.start_triage(critical)
         self.action(task, "complete", level=1)
-        self.assertEqual(phone.state("patient")["patient"]["status"], "wait_er")
+        self.assertEqual(phone.state("patient")["patient"]["status"], "bay_reserved")
         self.assertTrue(self.active_task(critical, "triage")["handoff"])
         self.assertEqual(self.staff.state()["triage_stations"][0]["patient"], critical["code"])
         _, other = self.register()
@@ -899,8 +901,10 @@ class DemoTest(unittest.TestCase):
         _, waiting = self.register()
         triage = self.start_triage(waiting)
         self.action(triage, "complete", level=2, needs_er=True)
-        self.assertEqual(self.case_state(waiting)["status"], "wait_er")
-        self.assertIsNone(self.case_state(waiting)["destination"])
+        pending = self.case_state(waiting)
+        self.assertEqual(pending["status"], "bay_reserved")
+        self.assertTrue(pending["needs_stretcher"])
+        self.assertTrue(pending["destination"].startswith("W"))
         self.assertFalse(self.case_state(first)["ambulance"])
         self.resources(er=1, status=409)
         self.visit(first, "start", doctor="D04", status=409)
@@ -912,6 +916,7 @@ class DemoTest(unittest.TestCase):
         self.action(support, "complete", status=409)
         self.visit(first, "finish", "surgery", doctor="D04")
         self.assertEqual(self.case_state(first)["location"], "ER01")
+        self.transfer(waiting, pending["destination"], "moving_bay")
         waiting_support = self.active_task(waiting, "support")
         self.action(waiting_support, "accept")
         self.action(waiting_support, "arrive")
@@ -1150,6 +1155,104 @@ class DemoTest(unittest.TestCase):
     def claim_after_consult_load(self):
         self.load("consult")
         return self.claim("P06")
+
+    def test_critical_confirmation_stops_a_walk_and_routes_the_cart_to_that_point(self):
+        self.resources(doctors=1, er=1)
+        _, consulting = self.register()
+        self.triage(consulting)
+        self.visit(consulting, "start", doctor="D01")
+        _, walking = self.register()
+        self.triage(walking)
+        bell = self.staff.send("/api/demo/bell", {})
+        self.action(bell, "accept")
+        self.action(bell, "arrive")
+        self.visit(consulting, "finish", doctor="D01")
+        self.assertEqual(self.case_state(walking)["status"], "called")
+        self.action(bell, "link", patient=walking["id"])
+        self.action(bell, "complete", level=1)
+        stopped = self.case_state(walking)
+        self.assertEqual((stopped["status"], stopped["destination"]), ("er_reserved", "ER01"))
+        self.assertIsNone(stopped["movement"])
+        original = self.assigned_transport(walking)
+        self.assertEqual(original["cart_approach"][-1], stopped["stop_position"])
+        self.assertEqual(original["loaded_path"][0], stopped["stop_position"])
+        self.assertEqual(self.case_state(walking)["stop_position"], stopped["stop_position"])
+        self.transfer(walking, "ER01", "moving_er")
+        self.assertNotIn("stop_position", self.case_state(walking))
+
+    def test_sitting_phone_site_and_reaper_patients_share_the_critical_waiting_bay_route(self):
+        self.resources(doctors=1, er=1)
+        _, consulting = self.register()
+        self.triage(consulting)
+        self.visit(consulting, "start", doctor="D01")
+        _, occupying = self.register()
+        self.triage(occupying, 1)
+        self.transfer(occupying, "ER01", "moving_er")
+        support = self.active_task(occupying, "support", "ER01")
+        self.action(support, "accept")
+        self.action(support, "arrive")
+        self.visit(occupying, "start", doctor="D04")
+
+        parked_carts = []
+        for source, bay in (("mobile", "W10"), ("demo_bell", "W09"), ("reaper", "W08")):
+            with self.subTest(source=source):
+                phone, case = self.register()
+                eligible = self.triage(case)
+                self.assertEqual((eligible["location"], eligible["posture"], eligible["status"]),
+                                 ("A", "sitting", "waiting"))
+                if source == "mobile":
+                    aid = phone.send("/api/patient/help", {})
+                elif source == "demo_bell":
+                    aid = self.staff.send("/api/demo/bell", {})
+                else:
+                    self.simulation("reset", seed=43, initial=5, interval=30, speed=1)
+                    self.key("0")
+                    self.key("1")
+                    for _ in range(12):
+                        if self.key("3")["target"] == case["id"]:
+                            break
+                        time.sleep(.13)
+                    else:
+                        self.fail("Could not select the sitting patient through the controller")
+                    self.key("5")
+                    for _ in range(45):
+                        time.sleep(.15)
+                        if self.key("A")["attack_state"] == "swinging":
+                            break
+                    else:
+                        self.fail("Tracking did not bring the selected patient into range")
+                    self.wait_for_dashboard(lambda state: state["controller"]["hit_patient"] == case["id"])
+                    self.assertEqual(self.case_state(case)["level"], eligible["level"])
+                    aid = phone.state("patient")["task"]
+                self.assertEqual(aid["source"], source)
+                self.action(aid, "accept")
+                self.action(aid, "arrive")
+                if source == "demo_bell":
+                    self.action(aid, "link", patient=case["id"])
+                self.action(aid, "complete", level=1)
+                confirmed = self.case_state(case)
+                self.assertEqual((confirmed["status"], confirmed["location"], confirmed["destination"]),
+                                 ("bay_reserved", "A", bay))
+                self.assertTrue(confirmed["needs_stretcher"])
+                self.assertTrue(confirmed["needs_er"])
+                original = self.assigned_transport(case)
+                self.assertEqual(original["priority"], 0)
+                self.transfer(case, bay, "moving_bay")
+                parked = self.case_state(case)
+                self.assertEqual((parked["status"], parked["trolley"], parked["posture"]),
+                                 ("wait_er", original["trolley"], "lying"))
+                state = self.staff.state()
+                critical = next(p for p in state["critical_cases"] if p["patient_id"] == case["id"])
+                self.assertEqual((critical["er_full"], critical["wait_reason"]), (True, "er_full"))
+                self.assertNotIn(case["id"], [p["patient_id"] for p in state["clinic_schedule"]["queues"]["general"]])
+                parked_carts.append((case, original["trolley"]))
+
+        self.assertEqual(len(parked_carts), 3)
+        self.visit(occupying, "finish", doctor="D04")
+        case, cart = parked_carts[0]
+        next_transfer = self.assigned_transport(case)
+        self.assertEqual((next_transfer["destination"], next_transfer["trolley"]), ("ER01", cart))
+        self.transfer(case, "ER01", "moving_er")
 
     def test_called_patient_location_and_complete_visit(self):
         patient, case = self.register()
@@ -1537,7 +1640,8 @@ class DemoTest(unittest.TestCase):
         self.assertNotIn(urgent["id"], rows())
         self.assertEqual(rows("er")[urgent["id"]]["wait_seconds"], 0)
         state = self.case_state(urgent)
-        self.assertEqual((state["status"], state["level"], state["surgery_urgency"]), ("wait_er", 1, 0))
+        self.assertEqual((state["status"], state["level"], state["surgery_urgency"]), ("bay_reserved", 1, 0))
+        self.assertTrue(state["needs_stretcher"])
         self.assertFalse(state["needs_surgery"])
         self.assertEqual(state["timing"]["total_general_wait_ms"], before["total_general_wait_ms"])
         self.assertGreaterEqual(state["timing"]["confirmed_critical_at_ms"], state["timing"]["emergency_requested_at_ms"])
@@ -1570,7 +1674,7 @@ class DemoTest(unittest.TestCase):
         _, critical_first = self.register()
         triage = self.start_triage(level_two)
         self.action(triage, "complete", level=2, needs_er=True)
-        time.sleep(1.1)
+        self.transfer(level_two, self.case_state(level_two)["destination"], "moving_bay")
         self.triage(critical_first, 1)
         self.triage(registered_first, 1)
         schedule = self.staff.state()["clinic_schedule"]
@@ -1587,7 +1691,7 @@ class DemoTest(unittest.TestCase):
         self.visit(occupant, "finish", doctor="D04")
         reserved = self.case_state(critical_first)
         self.assertEqual((reserved["status"], reserved["destination"]), ("er_reserved", "ER01"))
-        self.assertEqual(self.case_state(registered_first)["status"], "wait_er")
+        self.assertEqual(self.case_state(registered_first)["status"], "bay_reserved")
         self.action(support, "complete", level=1, status=409)
 
     def test_surgery_urgency_precedes_entry_time_without_aging(self):

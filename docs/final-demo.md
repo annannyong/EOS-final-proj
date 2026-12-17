@@ -86,13 +86,15 @@ PC 單機備援時將 `ER_CORE_HOST` 改為 `127.0.0.1`。在另一個終端以 
 | 3:10–4:40 | **3 Bounded Aging**。1× 開始，對照 Level 5 的列 | 「Level 5 等滿 15 秒升到 Priority 4，30 秒升到 Priority 3。實際檢傷等級仍是 5。Level 2 維持優先。同順位下先服務等得較久的人。Level 2 持續大量到院時，低順位仍可能久候。」 |
 | 4:40–6:40 | **4 Emergency Preemption**。確認護理師皆忙，開始後用手機 SOS 或按 GPIO17 | 「按鈴會響約一秒。蜂鳴器由另一個執行緒控制，排程持續進行。核心挑可安全中斷的任務，保留原任務編號與進度。請看評估後原任務如何恢復。」 |
 | 6:40–8:30 | **5 Ambulance Arrival & ER**。Ready 有接駁人力和車，開始後按 B | 「聽到兩個短音後請看救護車入口。護理師取空床，在入口交接和檢傷，再依等級送 ER 或臥床候診。到固定床交接後，空床會歸還。」 |
-| 8:30–10:10 | **6 Resource Contention**。Ready 時已見兩床急救、另一位等待。開始後可用 2× | 「急救床已滿且還有危急病患，核心直接判定紅燈。可用護理師可先到現場支援。一有病患完成急救，後續轉送及補位都由核心安排。」 |
-| 10:10–11:45 | **7 Observation & Deterioration**。看留觀、主責醫師及巡房，再按 D | 「照護會持續到留觀。Software Timer 提醒巡房，護理師可確認是否需要複診或急救。原床等實際接走病患後才釋放。」 |
+| 8:30–10:10 | **6 Resource Contention**。Ready 時看兩張 ER 床，再點緊急卡片的候床病患。開始後可用 2× | 「急救床已滿且還有危急病患，核心立即亮紅燈。這位病患已由護理師送到臥床候診，原推床仍跟著病患。一有急救床釋出，核心按急救順位派工轉送。等瓶頸解除，再依正常負載及遲滯規則恢復燈號。」 |
+| 10:10–11:45 | **7 Observation & Deterioration**。看四床、主責醫師與巡房倒數。開始後用 D 或「觸發留觀異常」 | 「這四位病患都經過掛號、檢傷、診療和護理轉送。首輪巡房相隔五個模擬秒。N09 已抵達第一張床，其他護理師可支援。現在通報異常，請對照主責醫師通知和緊急評估，並觀察其餘各床持續巡房。護理師確認危急後才安排急救，實際接人後才釋出原床。」 |
 | 11:45–13:00 | **8 Resource Load Indicator**。從綠燈開始，按「突發到院」，最後切 Drain／4× | 「燈號同步顯示護理、診間、急救、留觀、推床及候診壓力。遲滯讓一般負載短暫波動時燈色維持穩定。轉入紅燈時會響一次。」 |
 | 13:00–14:00 | **9 Hardware Interaction**。Ready 後開始，依操作員提示操作實體鍵盤 | 「實體薄膜鍵盤經矩陣掃描及去彈跳，按鍵會進 C Core。請觀察出現的任務、護理師指派及實際反應時間。」 |
 | 14:00–15:00 | 展開「開放手機掛號」，請兩支手機各自掛號及 SOS | 「手機、投影和實體裝置都連同一個 C Core。請掃描現場區網的 QR Code，核對兩位病患各自的編號及求助任務。」 |
 
 ### 操作員提示
+
+Demo 7 可先在 1× 觀察第一輪，暫停核對四張床的倒數，再用 2× 繼續等候評估與轉送。若要另外展示主責或代理醫師複診，可使用開發工具中的「留觀病患需要複診」。若資源已調整，Ready 以啟用床數和畫面顯示的準備條件為準。
 
 這段供彩排。第九項以實體鍵盤 `1` 揭露。硬體故障時，在已登入 Dashboard 以 PC `1` 備援。用 `3` 選目標、`5` 追蹤、`A` 觸發緊急評估，`7` 巡遊、`9` 隱藏角色。Monitor 保留派工、反應、搶占及恢復。完成第九項後可直接開手機掛號區。開發用虛擬控制器在 System Reset 後可透過登入的 `/dashboard?developer=1` 開啟。
 
@@ -102,7 +104,7 @@ PC 單機備援時將 `ER_CORE_HOST` 改為 `127.0.0.1`。在另一個終端以 
 - [ ] 用實體按鈕、手機及 Staff 模擬按鈴測長音。增加兩位不同病患 SOS，核對長音合併和各自派工。
 - [ ] 用實體 B 觸發短音與入口接駁。用完推床時核對病患留在入口、危急現場支援與資源釋放後續派工。
 - [ ] 核對 LED 高負載僅在進入 RED 響一次，重整與重連仍維持狀態。測切換倍速、暫停、System Reset 回綠／靜音及程序退出。
-- [ ] 驗證危急留觀評估和硬體事件的聲音、任務與轉送。檢查 keypad IRQ、輪詢備援、長按及多鍵去彈跳。
+- [ ] 在 Demo 7 用實體 D 通報異常。核對醫師通知、評估後音效、急救轉送及其餘各床巡房。檢查 keypad IRQ、輪詢備援、長按及多鍵去彈跳。
 - [ ] 測熱點與路由器故障切換，核對兩支手機的掛號、SOS、Staff 接單及 Dashboard 同步。
 
 畫面停在 Prepare 時，先核對待準備理由和進階資源設定，再按重新展示。GPIO17 可用 Staff 模擬按鈴備援，4×4 可用 PC 鍵盤，LED 和蜂鳴器可用 PC mock。若兩台設備無法互通，可改 PC 單機及路由器方案。
@@ -116,8 +118,8 @@ PC 單機備援時將 `ER_CORE_HOST` 改為 `127.0.0.1`。在另一個終端以 
 | `.venv/bin/python -m pip install -r server/requirements.txt` | FastAPI 所需套件可安裝 |
 | `make -B -C rpi`、`make -B -C rpi gpio` | C Core 與 libgpiod 1.x／2.x 版皆可編譯 |
 | `ER_LED_MODE=mock ./rpi/er-core-gpio --led-test`、`ER_BUZZER_MODE=mock ./rpi/er-core-gpio --buzzer-test` | 模擬輸出依序顯示燈號，蜂鳴器長音、雙短音及關閉 |
-| `.venv/bin/python -m unittest discover -s tests -v` | 分組執行及重跑後，單元與整合測試 85/85 通過。涵蓋九個 Ready、15／30 秒 Aging、真實派工、舊 Lease 失效及 GPIO 事件佇列模擬 |
-| `ER_CHROMIUM=/usr/bin/chromium .venv/bin/python tests/run_browser.py` | Chromium 14/14 通過，含針對修正項目重跑。涵蓋精簡面板、叫號、手機自動聚焦、彩蛋、Reset 和多個 WebSocket 用戶端 |
-| `.venv/bin/python exp/exp1/run.py --pilot --config exp/exp1/role-aware.json`、`.venv/bin/python exp/exp2/run.py --pilot --config exp/exp2/role-aware.json` | 兩組 pilot 與分析腳本通過。CSV 欄位與歷史格式相同，設定保留實驗的 60 秒 Aging |
+| `.venv/bin/python -m unittest discover -s tests -v` | 97 項單元與整合測試通過，含分組執行與個別重跑。涵蓋九個 Ready、多床巡房、危急分流、推床交接、Aging、搶占與 Reset |
+| `ER_CHROMIUM=/usr/bin/chromium .venv/bin/python tests/run_browser.py` | Chromium 16/16 通過，含分組執行與個別重跑。涵蓋投影護理面板、地圖聚焦、四床巡房、叫號、彩蛋、Reset 和 WebSocket 重連 |
+| `.venv/bin/python exp/exp1/run.py --pilot --config exp/exp1/role-aware.json`、`.venv/bin/python exp/exp2/run.py --pilot --config exp/exp2/role-aware.json` | 兩組 pilot 及分析腳本通過，各產生 Low、High、Burst 三筆摘要。CSV 維持既有 41 欄格式 |
 
 要重跑 GPIO 軟體驗證可使用已編譯的 Mock 模式。實體驗收按上方清單進行。
